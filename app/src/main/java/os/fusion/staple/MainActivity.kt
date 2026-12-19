@@ -1,10 +1,12 @@
 package os.fusion.staple
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import android.provider.Settings
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import androidx.biometric.BiometricManager
@@ -32,6 +34,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -39,6 +43,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -57,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,6 +88,7 @@ private enum class Stage { Setup, Waiting, Home }
 
 class MainActivity : FragmentActivity() {
     private lateinit var prefs: Prefs
+    private lateinit var notificationStore: NotificationStore
     private val signer by lazy { KeystoreSigner.device() }
     private val decideKey by lazy { KeystoreSigner.decide() }
 
@@ -94,19 +101,36 @@ class MainActivity : FragmentActivity() {
     private var fingerprints by mutableStateOf("…" to "…")
     private val snackbar = SnackbarHostState()
     private var confirmStartOver by mutableStateOf(false)
+    private var notificationsEnabled by mutableStateOf(true)
+    private var alertsAllowed by mutableStateOf(false)
+    private var showNotificationRationale by mutableStateOf(false)
+    private var showNotificationSettings by mutableStateOf(false)
+
+    private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        alertsAllowed = NeedsYouNotifier.areAlertsAllowed(this)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        notificationStore = NotificationStore(this)
+        notificationsEnabled = notificationStore.enabled
+        NeedsYouNotifier.ensureChannel(this)
+        alertsAllowed = NeedsYouNotifier.areAlertsAllowed(this)
         stage = when {
             prefs.serverUrl == null || prefs.deviceId == null -> Stage.Setup
             else -> Stage.Waiting   // the first feed call says whether the board has approved it
         }
         lifecycleScope.launch { readFingerprints() }
-        // A widget on the home screen keeps its 30-minute refresh, also after an app update.
-        if (StapleWidget.hasWidgets(this)) WidgetRefresh.schedule(this)
-        // Refresh on every open: each time the app comes to the front.
-        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.RESUMED) { refresh() } }
+        // Keep the 30-minute check alive for widgets and for background notifications, also after an app update.
+        WidgetRefresh.syncSchedule(this)
+        // Refresh on every open: each time the app comes to the front, and pick up OS notification setting changes.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                alertsAllowed = NeedsYouNotifier.areAlertsAllowed(this@MainActivity)
+                refresh()
+            }
+        }
         setContent { StapleTheme { Screen() } }
     }
 
@@ -156,10 +180,13 @@ class MainActivity : FragmentActivity() {
         if (prefs.serverUrl == null) return
         loading = true
         try {
+            val wasHome = stage == Stage.Home
             val fresh = withContext(Dispatchers.IO) { api().feed(id) }
             feed = fresh
             stage = Stage.Home; problem = null
             WidgetRefresh.show(this, snapshotOf(fresh, System.currentTimeMillis()))
+            withContext(Dispatchers.IO) { NeedsYouNotifier.markSeen(this@MainActivity, fresh) }
+            if (!wasHome) WidgetRefresh.syncSchedule(this)
         } catch (e: NotApprovedException) {
             stage = Stage.Waiting; problem = null
             WidgetRefresh.show(this, snapshotOfFailure(e, System.currentTimeMillis()))
@@ -229,11 +256,44 @@ class MainActivity : FragmentActivity() {
 
     private fun startOver() {
         confirmStartOver = false
+        showNotificationRationale = false
+        showNotificationSettings = false
         prefs.clear()
+        notificationStore.clearSeen()
+        NeedsYouNotifier.cancel(this)
         runCatching { signer.reset() }; runCatching { decideKey.reset() }
         feed = null; problem = null; stage = Stage.Setup
         WidgetRefresh.show(this, WidgetSnapshot(WidgetStatus.NotPaired))
+        WidgetRefresh.syncSchedule(this)
         fingerprints = "…" to "…"
+    }
+
+    private fun setNotificationsEnabled(enabled: Boolean) {
+        notificationStore.enabled = enabled
+        notificationsEnabled = enabled
+        WidgetRefresh.syncSchedule(this)
+        if (!enabled) {
+            NeedsYouNotifier.cancel(this)
+        } else if (shouldPromptForNotifications(
+                needsRuntimePermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+                hasPermission = NeedsYouNotifier.hasRuntimePermission(this),
+                alreadyAsked = notificationStore.permissionAsked,
+                notificationsEnabled = true,
+            )
+        ) {
+            notificationStore.permissionAsked = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        alertsAllowed = NeedsYouNotifier.areAlertsAllowed(this)
+    }
+
+    private fun openNotificationSettings() {
+        val notifSettings = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        runCatching { startActivity(notifSettings) }.recoverCatching {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        }
     }
 
     /** The phone's own screen for adding a fingerprint (or its security settings on phones without that shortcut). */
@@ -250,7 +310,18 @@ class MainActivity : FragmentActivity() {
             topBar = {
                 TopAppBar(title = { Text("Staple") }, actions = {
                     Text("v${BuildConfig.VERSION_NAME}", Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (stage == Stage.Home) TextButton(onClick = { confirmStartOver = true }) { Text("Start over") }
+                    if (stage == Stage.Home) {
+                        IconButton(onClick = {
+                            alertsAllowed = NeedsYouNotifier.areAlertsAllowed(this@MainActivity)
+                            showNotificationSettings = true
+                        }) {
+                            Icon(
+                                painter = painterResource(if (notificationsEnabled && alertsAllowed) R.drawable.ic_notifications else R.drawable.ic_notifications_off),
+                                contentDescription = "Notifications",
+                            )
+                        }
+                        TextButton(onClick = { confirmStartOver = true }) { Text("Start over") }
+                    }
                 })
             },
             snackbarHost = { SnackbarHost(snackbar) },
@@ -273,6 +344,83 @@ class MainActivity : FragmentActivity() {
             confirmButton = { TextButton(onClick = { startOver() }) { Text("Start over") } },
             dismissButton = { TextButton(onClick = { confirmStartOver = false }) { Text("Cancel") } },
         )
+        if (showNotificationRationale) AlertDialog(
+            onDismissRequest = {
+                showNotificationRationale = false
+                notificationStore.permissionAsked = true
+            },
+            title = { Text("Get notified when something needs you?") },
+            text = { Text("Staple checks quietly about every 30 minutes over Tailscale and sends one notification when something new needs you. No Google push is used. You can turn this off anytime here.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showNotificationRationale = false
+                    notificationStore.permissionAsked = true
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }) { Text("Allow") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showNotificationRationale = false
+                    notificationStore.permissionAsked = true
+                }) { Text("Not now") }
+            },
+        )
+        if (showNotificationSettings) AlertDialog(
+            onDismissRequest = { showNotificationSettings = false },
+            title = { Text("Notifications") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Background alerts", style = MaterialTheme.typography.titleSmall)
+                            Text("Checks about every 30 minutes over Tailscale. No Google push.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = notificationsEnabled, onCheckedChange = { setNotificationsEnabled(it) })
+                    }
+                    when {
+                        !notificationsEnabled -> Text(
+                            "Off. The home-screen widget still updates if you have one.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        !alertsAllowed -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "Notifications are turned off in Android settings.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            OutlinedButton(onClick = { openNotificationSettings() }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Open notification settings")
+                            }
+                        }
+                        else -> Text(
+                            "On. You'll get one alert when something new needs you.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showNotificationSettings = false }) { Text("Done") } },
+        )
+        // Ask once on Home (Android 13+) why notifications are used, and never nag if declined.
+        if (stage == Stage.Home) LaunchedEffect(stage) {
+            if (shouldPromptForNotifications(
+                    needsRuntimePermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+                    hasPermission = NeedsYouNotifier.hasRuntimePermission(this@MainActivity),
+                    alreadyAsked = notificationStore.permissionAsked,
+                    notificationsEnabled = notificationsEnabled,
+                )
+            ) {
+                showNotificationRationale = true
+            }
+        }
         // While waiting for his yes on the board, look again every 10 seconds.
         if (stage == Stage.Waiting) LaunchedEffect(Unit) { while (true) { delay(10_000); refresh() } }
     }
