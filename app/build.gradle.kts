@@ -28,6 +28,7 @@ android {
             storePassword = System.getenv("STAPLE_KEYSTORE_PASSWORD")
             keyAlias = System.getenv("STAPLE_KEY_ALIAS")
             keyPassword = System.getenv("STAPLE_KEY_PASSWORD")
+            storeType = "pkcs12"
         }
     }
 

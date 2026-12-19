@@ -19,7 +19,7 @@ The version (0.1.<build number>) shows at the top of every screen.
 - **Kept on the phone:** the server address and device id. The keys never leave Keystore. "Start over" forgets all of them.
 
 ## Build
-GitHub Actions (`.github/workflows/android-build.yml`) runs the unit tests and lint, builds the APK and keeps it as the `staple-app-apk` download, on every push to `main` and on pull requests. Each build of `main` is also published as a GitHub Release with `staple-app.apk` attached (the link above). The APK is signed with one stable key when the `STAPLE_KEYSTORE_BASE64`, `STAPLE_KEYSTORE_PASSWORD`, `STAPLE_KEY_ALIAS` and `STAPLE_KEY_PASSWORD` secrets are set (a new key: Warwick's yes first), and with the debug key otherwise. The version code is the run number, so each build installs over the one before. There's no committed Gradle wrapper: the workflow provides Gradle 8.13, as in fusion-health.
+GitHub Actions (`.github/workflows/android-build.yml`) runs the unit tests and lint, builds the APK and keeps it as the `staple-app-apk` download, on every push to `main` and on pull requests. Each build of `main` is also published as a GitHub Release with `staple-app.apk` attached (the link above). The APK is signed with one stable key when the `STAPLE_KEYSTORE_B64` (a PKCS12 keystore), `STAPLE_KEYSTORE_PASSWORD`, `STAPLE_KEY_ALIAS` and `STAPLE_KEY_PASSWORD` secrets are set, and with the debug key otherwise. The version code is the run number, so each build installs over the one before. There's no committed Gradle wrapper: the workflow provides Gradle 8.13, as in fusion-health.
 
 ## Not yet
 - Push alerts (Firebase): a later package; they need a new account and key.
