@@ -145,7 +145,7 @@ class MainActivity : FragmentActivity() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            problem = "Couldn't reach the server: ${e.message ?: e.javaClass.simpleName}"
+            problem = friendlyProblem(e)
         } finally { loading = false }
     }
 
@@ -161,7 +161,7 @@ class MainActivity : FragmentActivity() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            problem = "Couldn't refresh: ${e.message ?: e.javaClass.simpleName}"
+            problem = friendlyProblem(e)
         } finally { loading = false }
     }
 
@@ -193,7 +193,7 @@ class MainActivity : FragmentActivity() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            snackbar.showSnackbar("Not sent: ${e.message ?: e.javaClass.simpleName}")
+            snackbar.showSnackbar("Not sent. ${friendlyProblem(e)}")
         } finally { busyId = null }
     }
 
@@ -242,6 +242,7 @@ class MainActivity : FragmentActivity() {
         Scaffold(
             topBar = {
                 TopAppBar(title = { Text("Staple") }, actions = {
+                    Text("v${BuildConfig.VERSION_NAME}", Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (stage == Stage.Home) TextButton(onClick = { confirmStartOver = true }) { Text("Start over") }
                 })
             },
@@ -284,15 +285,17 @@ private fun StapleTheme(content: @Composable () -> Unit) {
 
 @Composable
 private fun SetupScreen(loading: Boolean, problem: String?, onFingerprintSettings: () -> Unit, onPair: (String) -> Unit) {
-    var url by remember { mutableStateOf("https://") }
-    val valid = checkServerUrl(url)
+    var url by remember { mutableStateOf("") }
+    val valid = normaliseServerUrl(url)
     Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Pair this phone", style = MaterialTheme.typography.headlineSmall)
         Text("Enter the Staple server's private address. The phone makes its own key, asks to pair, and waits for your yes on the board.")
         OutlinedTextField(
-            value = url, onValueChange = { url = it }, singleLine = true, label = { Text("Server address (https)") },
+            value = url, onValueChange = { url = it }, singleLine = true, label = { Text("Staple address") },
+            placeholder = { Text("staple.your-tailnet.ts.net:3100") },
+            supportingText = { Text(if (url.contains("http://")) "Only https addresses: decisions never go in the clear." else "https:// is added for you. Tailscale must be on.") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
-            isError = url.length > 8 && valid == null,
+            isError = url.contains("http://"),
         )
         Button(onClick = { valid?.let(onPair) }, enabled = valid != null && !loading, modifier = Modifier.fillMaxWidth()) {
             Text(if (loading) "Asking…" else "Pair")

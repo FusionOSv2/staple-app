@@ -12,14 +12,28 @@ android {
         applicationId = "os.fusion.staple"
         minSdk = 30   // setUserAuthenticationParameters, for the fingerprint-bound decide key
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI's run number, so each build installs over the last one (a higher versionCode) and shows which build it is.
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = run
+        versionName = "0.1.$run"
+    }
+
+    // One stable key, so each new build installs over the last without losing the phone's pairing. CI writes it
+    // from the STAPLE_KEYSTORE_* and STAPLE_KEY_* secrets when they are set; without them (or on a laptop) the debug key signs,
+    // and an update then needs an uninstall and a fresh pairing.
+    val keystoreFile = System.getenv("STAPLE_KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (keystoreFile != null) create("stable") {
+            storeFile = keystoreFile
+            storePassword = System.getenv("STAPLE_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("STAPLE_KEY_ALIAS")
+            keyPassword = System.getenv("STAPLE_KEY_PASSWORD")
+        }
     }
 
     buildTypes {
         release {
-            // Signed with the debug key for now (#242 Done when 1); a real release key needs Warwick's yes.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (keystoreFile != null) "stable" else "debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
@@ -37,6 +51,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true   // BuildConfig.VERSION_NAME, shown in the app
     }
 
     testOptions {

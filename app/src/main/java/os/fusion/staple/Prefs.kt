@@ -17,6 +17,16 @@ class Prefs(context: Context) {
     fun clear() { p.edit().clear().apply() }
 }
 
+/**
+ * What he typed, made into a server address: spaces trimmed, and https:// added when there's no scheme
+ * (the long tailnet name is the part worth typing). Still https only: an http:// address is refused.
+ */
+fun normaliseServerUrl(raw: String): String? {
+    val t = raw.trim()
+    if (t.isEmpty()) return null
+    return checkServerUrl(if ("://" in t) t else "https://$t")
+}
+
 /** The server address must be https: the phone's signatures and Warwick's decisions never go in the clear. */
 fun checkServerUrl(raw: String): String? {
     val url = raw.trim().trimEnd('/')
