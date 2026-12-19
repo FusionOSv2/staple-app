@@ -22,7 +22,12 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # The action's default list asks for the old "tools" package, which the
+      # current SDK manager no longer has (first run failed on it). Platform
+      # tools only; Gradle fetches the platform it needs.
       - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
 
       # No committed Gradle wrapper (as in fusion-health): the action provides Gradle.
       - uses: gradle/actions/setup-gradle@v4
