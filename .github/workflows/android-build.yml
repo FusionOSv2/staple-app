@@ -1,0 +1,49 @@
+name: Android build
+
+# #242 Done when 1: every push to main builds the APK and keeps it as a download. Pull requests build and test too.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      # No committed Gradle wrapper (as in fusion-health): the action provides Gradle.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Unit tests
+        run: gradle testReleaseUnitTest --stacktrace
+
+      - name: Lint
+        run: gradle lintRelease --stacktrace
+
+      # Signed with the debug key (no release key yet: that needs Warwick's yes).
+      - name: Build APK
+        run: gradle assembleRelease --stacktrace
+
+      - name: Size
+        run: ls -l app/build/outputs/apk/release/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: staple-app-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          retention-days: 30
