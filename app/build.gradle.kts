@@ -25,6 +25,7 @@ android {
     signingConfigs {
         if (keystoreFile != null) create("stable") {
             storeFile = keystoreFile
+            storeType = "pkcs12"
             storePassword = System.getenv("STAPLE_KEYSTORE_PASSWORD")
             keyAlias = System.getenv("STAPLE_KEY_ALIAS")
             keyPassword = System.getenv("STAPLE_KEY_PASSWORD")
