@@ -24,3 +24,12 @@ fun checkServerUrl(raw: String): String? {
     if (parsed.protocol != "https" || parsed.host.isNullOrBlank()) return null
     return url
 }
+
+/** An item's link, only if it is a web address (http or https); anything else (intent:, file:, javascript:) is not opened. */
+fun openableLink(raw: String?): String? {
+    val uri = runCatching { java.net.URI(raw?.trim() ?: return null) }.getOrNull() ?: return null
+    val scheme = uri.scheme?.lowercase() ?: return null
+    if (scheme != "https" && scheme != "http") return null
+    if (uri.host.isNullOrBlank()) return null
+    return uri.toString()
+}

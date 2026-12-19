@@ -62,4 +62,18 @@ class FeedParserTest {
         assertNull(checkServerUrl("https://"))
         assertNull(checkServerUrl("staple.example"))
     }
+
+    @Test fun `only http and https links are opened`() {
+        assertEquals("https://board.example/approvals/ap-1", openableLink("https://board.example/approvals/ap-1"))
+        assertEquals("http://board.example/x", openableLink(" http://board.example/x "))
+        assertEquals("HTTPS://board.example/x", openableLink("HTTPS://board.example/x"))
+        assertNull(openableLink(null))
+        assertNull(openableLink(""))
+        assertNull(openableLink("intent://scan/#Intent;scheme=zxing;end"))
+        assertNull(openableLink("file:///sdcard/secret"))
+        assertNull(openableLink("javascript:alert(1)"))
+        assertNull(openableLink("content://contacts/people"))
+        assertNull(openableLink("/relative/path"))
+        assertNull(openableLink("https:///no-host"))
+    }
 }

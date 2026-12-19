@@ -95,8 +95,10 @@ class StapleApiTest {
     }
 
     @Test fun `a redirect is not followed, so a signed request never goes somewhere else`() {
-        reply = { s -> if (s.path == "/api/phone/feed") 302 to "" else 200 to "{}" }
+        // A real Location, so a client that followed redirects would make a second request here.
+        server.location = "/elsewhere"
+        reply = { s -> if (s.path == "/api/phone/feed") 302 to "" else 200 to """{"needsYou":[],"info":[]}""" }
         try { api.feed("dev-1"); fail() } catch (e: ApiException) { assertEquals(302, e.status) }
-        assertEquals(1, seen.size)
+        assertEquals(listOf("/api/phone/feed"), seen.map { it.path })
     }
 }

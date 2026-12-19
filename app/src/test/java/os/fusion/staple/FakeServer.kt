@@ -13,6 +13,9 @@ import kotlin.concurrent.thread
  * One request per connection ("Connection: close"); header names are matched case-insensitively.
  */
 class FakeServer(private val handle: (Request) -> Pair<Int, String>) {
+    /** Sent as a Location header on 3xx replies, so a client that follows redirects would really go there. */
+    @Volatile var location: String? = null
+
     data class Request(val method: String, val path: String, val headers: Map<String, String>, val body: String) {
         fun header(name: String): String? = headers[name.lowercase()]
     }
@@ -37,6 +40,7 @@ class FakeServer(private val handle: (Request) -> Pair<Int, String>) {
                     val bytes = text.toByteArray()
                     val out = c.getOutputStream()
                     out.write(("HTTP/1.1 $status X\r\nContent-Type: application/json\r\n" +
+                        (location?.takeIf { status in 300..399 }?.let { "Location: $it\r\n" } ?: "") +
                         "Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n").toByteArray())
                     out.write(bytes)
                     out.flush()
