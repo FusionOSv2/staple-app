@@ -37,8 +37,21 @@ jobs:
       - name: Unit tests
         run: gradle testReleaseUnitTest --stacktrace
 
+      - name: UI tests and screenshots
+        run: gradle recordRoborazziDebug --stacktrace
+
       - name: Lint
         run: gradle lintRelease --stacktrace
+
+      - name: List screenshots
+        run: ls -lh app/build/outputs/screenshots/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: staple-app-screenshots
+          path: app/build/outputs/screenshots/*.png
+          if-no-files-found: error
+          retention-days: 30
 
       # The stable signing key, if its secrets are set (a new key: needs Warwick's yes, asked 19 Dec). Without it the debug
       # key signs, and an update then needs an uninstall and a fresh pairing. Never printed.

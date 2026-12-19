@@ -17,3 +17,25 @@ fun friendlyProblem(e: Throwable): String = when (e) {
     is ApiException -> if (e.status >= 500) "Staple had a problem: ${e.message}" else e.message ?: "Staple said no (${e.status})"
     else -> e.message ?: e.javaClass.simpleName
 }
+
+/** Short, practical next steps to show beside a connection or server problem. */
+fun friendlyProblemTips(message: String?): List<String> = when {
+    message == null -> emptyList()
+    message.contains("Tailscale", ignoreCase = true) || message.contains("Can't reach", ignoreCase = true) -> listOf(
+        "Check that Tailscale is turned on and signed in.",
+        "Check your phone has Wi-Fi or mobile data.",
+        "Wait a moment, then try again.",
+    )
+    message.contains("not securely", ignoreCase = true) -> listOf(
+        "Double-check the Staple address starts with https://.",
+        "Make sure Tailscale is connected to the right tailnet.",
+    )
+    message.contains("Staple had a problem", ignoreCase = true) -> listOf(
+        "Staple hit a temporary problem on the server.",
+        "Wait a minute and try again.",
+    )
+    else -> listOf(
+        "Check that Tailscale is turned on.",
+        "Refresh to see the latest list from Staple.",
+    )
+}
