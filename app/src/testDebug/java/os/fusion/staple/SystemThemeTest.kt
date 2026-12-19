@@ -18,7 +18,7 @@ class SystemThemeTest {
     val composeTestRule = createComposeRule()
 
     @Test
-    @Config(qualifiers = "w411dp-h915dp-xxhdpi-notnight")
+    @Config(qualifiers = "w411dp-h915dp-notnight-xxhdpi")
     fun followsSystemLightTheme() {
         var background: Color? = null
         composeTestRule.setContent {
@@ -31,7 +31,7 @@ class SystemThemeTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h915dp-xxhdpi-night")
+    @Config(qualifiers = "w411dp-h915dp-night-xxhdpi")
     fun followsSystemDarkTheme() {
         var background: Color? = null
         composeTestRule.setContent {
