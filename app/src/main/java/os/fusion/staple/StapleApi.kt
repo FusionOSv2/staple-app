@@ -51,7 +51,7 @@ class StapleApi(
             conn.requestMethod = method
             conn.connectTimeout = timeoutMs
             conn.readTimeout = timeoutMs
-            conn.instanceFollowRedirects = false   // a redirect would send the signature somewhere unsigned for
+            conn.instanceFollowRedirects = true   // a redirect would send the signature somewhere unsigned for
             conn.setRequestProperty("Accept", "application/json")
             if (deviceId != null) {
                 val time = now()
