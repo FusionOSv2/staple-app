@@ -27,8 +27,8 @@ class StapleWidget : AppWidgetProvider() {
         WidgetRefresh.now(context)
     }
 
-    override fun onEnabled(context: Context) = WidgetRefresh.schedule(context)
-    override fun onDisabled(context: Context) = WidgetRefresh.cancel(context)
+    override fun onEnabled(context: Context) = WidgetRefresh.syncSchedule(context)
+    override fun onDisabled(context: Context) = WidgetRefresh.syncSchedule(context)
 
     companion object {
         /** Show the last snapshot on every Staple widget, if there are any. */
@@ -85,12 +85,20 @@ object WidgetRefresh {
     private const val PERIODIC = "staple-widget-refresh"
     private const val ONCE = "staple-widget-refresh-now"
 
-    /** Every 30 minutes while a widget is on the home screen. WorkManager batches it with other work. */
+    /** Every 30 minutes while a widget is placed or notifications are enabled for a paired phone. WorkManager batches it with other work. */
     fun schedule(context: Context) {
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             PERIODIC, ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<WidgetRefreshWorker>(30, TimeUnit.MINUTES).build(),
         )
+    }
+
+    /** Keep the 30-minute check scheduled while a widget exists or notifications are wanted while paired. */
+    fun syncSchedule(context: Context) {
+        val prefs = Prefs(context)
+        val paired = prefs.serverUrl != null && prefs.deviceId != null
+        val wantNotifications = paired && NotificationStore(context).enabled
+        if (StapleWidget.hasWidgets(context) || wantNotifications) schedule(context) else cancel(context)
     }
 
     fun now(context: Context) {
@@ -101,20 +109,28 @@ object WidgetRefresh {
         WorkManager.getInstance(context).cancelUniqueWork(PERIODIC)
     }
 
-    /** One signed feed call with the device key (no fingerprint needed), saved and shown. */
+    /** One signed feed call with the device key (no fingerprint needed), saved, shown, and checked for notifications. */
     suspend fun fetch(context: Context) {
         val prefs = Prefs(context)
         val url = prefs.serverUrl
         val id = prefs.deviceId
         val now = System.currentTimeMillis()
+        var freshFeed: Feed? = null
         val snapshot = if (url == null || id == null) WidgetSnapshot(WidgetStatus.NotPaired) else try {
-            snapshotOf(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { StapleApi(url, KeystoreSigner.device()).feed(id) }, now)
+            val feed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { StapleApi(url, KeystoreSigner.device()).feed(id) }
+            freshFeed = feed
+            snapshotOf(feed, now)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             snapshotOfFailure(e, now)
         }
         show(context, snapshot)
+        freshFeed?.let { feed ->
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                NeedsYouNotifier.checkAndNotify(context, feed)
+            }
+        }
     }
 
     /** Save a snapshot and redraw the widgets. The app calls this after its own refreshes. */
