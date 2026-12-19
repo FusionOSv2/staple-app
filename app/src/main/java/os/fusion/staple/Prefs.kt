@@ -14,6 +14,11 @@ class Prefs(context: Context) {
         get() = p.getString("deviceId", null)
         set(v) { p.edit().putString("deviceId", v).apply() }
 
+    /** True once the board has approved this phone, so a cold start without cache shows Loading instead of Waiting. */
+    var approved: Boolean
+        get() = p.getBoolean("approved", false)
+        set(v) { p.edit().putBoolean("approved", v).apply() }
+
     fun clear() { p.edit().clear().apply() }
 }
 

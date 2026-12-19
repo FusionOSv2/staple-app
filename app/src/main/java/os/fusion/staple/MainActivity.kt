@@ -5,67 +5,34 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import android.provider.Settings
 import android.security.keystore.KeyPermanentlyInvalidatedException
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricPrompt
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -81,22 +48,22 @@ import kotlinx.coroutines.withContext
 import java.security.Signature
 import kotlin.coroutines.resume
 
-private const val NO_FINGERPRINT = "This phone has no fingerprint set up. Decisions are signed with your fingerprint, so add one in the phone's settings, then pair."
-
-/** Where the app is: no server yet, waiting for Warwick's yes on the board, or paired. */
-private enum class Stage { Setup, Waiting, Home }
-
 class MainActivity : FragmentActivity() {
     private lateinit var prefs: Prefs
+    private lateinit var feedCache: FeedCache
     private lateinit var notificationStore: NotificationStore
     private val signer by lazy { KeystoreSigner.device() }
     private val decideKey by lazy { KeystoreSigner.decide() }
 
     private var stage by mutableStateOf(Stage.Setup)
     private var feed by mutableStateOf<Feed?>(null)
+    private var feedUpdatedAtMs by mutableStateOf<Long?>(null)
+    private var showingCached by mutableStateOf(false)
     private var loading by mutableStateOf(false)
+    private var pullRefreshing by mutableStateOf(false)
     private var problem by mutableStateOf<String?>(null)
     private var busyId by mutableStateOf<String?>(null)
+    private var failedDecision by mutableStateOf<FailedDecision?>(null)
     /** Both keys' short fingerprints, read once off the main thread (reading a Keystore key can be slow). */
     private var fingerprints by mutableStateOf("…" to "…")
     private val snackbar = SnackbarHostState()
@@ -111,16 +78,21 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        feedCache = FeedCache(this)
         notificationStore = NotificationStore(this)
         notificationsEnabled = notificationStore.enabled
         NeedsYouNotifier.ensureChannel(this)
         alertsAllowed = NeedsYouNotifier.areAlertsAllowed(this)
-        stage = when {
-            prefs.serverUrl == null || prefs.deviceId == null -> Stage.Setup
-            else -> Stage.Waiting   // the first feed call says whether the board has approved it
-        }
+        val hasPairing = prefs.serverUrl != null && prefs.deviceId != null
+        val cached = if (hasPairing) feedCache.load() else null
+        val startup = planStartup(hasPairing = hasPairing, previouslyApproved = prefs.approved, cached = cached)
+        stage = startup.stage
+        feed = startup.feed
+        feedUpdatedAtMs = startup.updatedAtMs
+        showingCached = startup.showingCached
         lifecycleScope.launch { readFingerprints() }
         // Keep the 30-minute check alive for widgets and for background notifications, also after an app update.
         WidgetRefresh.syncSchedule(this)
@@ -128,7 +100,7 @@ class MainActivity : FragmentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 alertsAllowed = NeedsYouNotifier.areAlertsAllowed(this@MainActivity)
-                refresh()
+                refresh(fromPull = false)
             }
         }
         setContent { StapleTheme { Screen() } }
@@ -165,6 +137,12 @@ class MainActivity : FragmentActivity() {
             val result = withContext(Dispatchers.IO) { StapleApi(url, signer).pair(name, decidePublic) }
             prefs.serverUrl = url
             prefs.deviceId = result.deviceId
+            prefs.approved = false
+            feedCache.clear()
+            feed = null
+            feedUpdatedAtMs = null
+            showingCached = false
+            failedDecision = null
             // After "Start over" these are new keys: show their fingerprints, not the old ones.
             readFingerprints()
             stage = Stage.Waiting
@@ -175,27 +153,50 @@ class MainActivity : FragmentActivity() {
         } finally { loading = false }
     }
 
-    private suspend fun refresh() {
+    private suspend fun refresh(fromPull: Boolean) {
         val id = prefs.deviceId ?: return
         if (prefs.serverUrl == null) return
         loading = true
+        if (fromPull) pullRefreshing = true
         try {
             val wasHome = stage == Stage.Home
             val fresh = withContext(Dispatchers.IO) { api().feed(id) }
+            val now = System.currentTimeMillis()
             feed = fresh
-            stage = Stage.Home; problem = null
-            WidgetRefresh.show(this, snapshotOf(fresh, System.currentTimeMillis()))
+            feedUpdatedAtMs = now
+            showingCached = false
+            prefs.approved = true
+            stage = Stage.Home
+            problem = null
+            if (failedDecision != null && fresh.needsYou.none { it.id == failedDecision!!.item.id }) {
+                failedDecision = null
+            }
+            withContext(Dispatchers.IO) { feedCache.save(fresh, now) }
+            WidgetRefresh.show(this, snapshotOf(fresh, now))
             withContext(Dispatchers.IO) { NeedsYouNotifier.markSeen(this@MainActivity, fresh) }
             if (!wasHome) WidgetRefresh.syncSchedule(this)
-        } catch (e: NotApprovedException) {
-            stage = Stage.Waiting; problem = null
-            WidgetRefresh.show(this, snapshotOfFailure(e, System.currentTimeMillis()))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            problem = friendlyProblem(e)
-            WidgetRefresh.show(this, snapshotOfFailure(e, System.currentTimeMillis()))
-        } finally { loading = false }
+            val now = System.currentTimeMillis()
+            val outcome = planRefreshFailure(currentStage = stage, hasCachedFeed = feed != null, error = e)
+            stage = outcome.stage
+            problem = outcome.problem
+            if (outcome.clearCache) {
+                feedCache.clear()
+                feed = null
+                feedUpdatedAtMs = null
+                showingCached = false
+                failedDecision = null
+            }
+            if (outcome.markUnapproved) {
+                prefs.approved = false
+            }
+            WidgetRefresh.show(this, snapshotOfFailure(e, now))
+        } finally {
+            loading = false
+            pullRefreshing = false
+        }
     }
 
     /** His fingerprint unlocks the decide key for one signature; then the signed call, the result and a fresh feed. */
@@ -219,14 +220,22 @@ class MainActivity : FragmentActivity() {
             withContext(Dispatchers.IO) {
                 api().decide(prefs.deviceId!!, item.id, approve) { data -> unlocked.update(data); unlocked.sign() }
             }
+            if (failedDecision?.item?.id == item.id) failedDecision = null
             snackbar.showSnackbar(if (approve) "Approved: ${item.title}" else "Rejected: ${item.title}")
-            refresh()
+            refresh(fromPull = false)
         } catch (e: NotApprovedException) {
+            failedDecision = null
+            feedCache.clear()
+            feed = null
+            feedUpdatedAtMs = null
+            showingCached = false
+            prefs.approved = false
             stage = Stage.Waiting
+            problem = null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            snackbar.showSnackbar("Not sent. ${friendlyProblem(e)}")
+            failedDecision = FailedDecision(item = item, approve = approve, message = friendlyProblem(e))
         } finally { busyId = null }
     }
 
@@ -259,10 +268,17 @@ class MainActivity : FragmentActivity() {
         showNotificationRationale = false
         showNotificationSettings = false
         prefs.clear()
+        feedCache.clear()
         notificationStore.clearSeen()
         NeedsYouNotifier.cancel(this)
         runCatching { signer.reset() }; runCatching { decideKey.reset() }
-        feed = null; problem = null; stage = Stage.Setup
+        feed = null
+        feedUpdatedAtMs = null
+        showingCached = false
+        problem = null
+        failedDecision = null
+        busyId = null
+        stage = Stage.Setup
         WidgetRefresh.show(this, WidgetSnapshot(WidgetStatus.NotPaired))
         WidgetRefresh.syncSchedule(this)
         fingerprints = "…" to "…"
@@ -302,39 +318,58 @@ class MainActivity : FragmentActivity() {
         runCatching { startActivity(enrol) }.recoverCatching { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
     }
 
-    @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun Screen() {
         val scope = rememberCoroutineScope()
-        Scaffold(
-            topBar = {
-                TopAppBar(title = { Text("Staple") }, actions = {
-                    Text("v${BuildConfig.VERSION_NAME}", Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (stage == Stage.Home) {
-                        IconButton(onClick = {
-                            alertsAllowed = NeedsYouNotifier.areAlertsAllowed(this@MainActivity)
-                            showNotificationSettings = true
-                        }) {
-                            Icon(
-                                painter = painterResource(if (notificationsEnabled && alertsAllowed) R.drawable.ic_notifications else R.drawable.ic_notifications_off),
-                                contentDescription = "Notifications",
-                            )
-                        }
-                        TextButton(onClick = { confirmStartOver = true }) { Text("Start over") }
-                    }
-                })
+        StapleScreenScaffold(
+            stage = stage,
+            versionName = BuildConfig.VERSION_NAME,
+            notificationsActive = notificationsEnabled && alertsAllowed,
+            snackbar = snackbar,
+            onOpenNotifications = {
+                alertsAllowed = NeedsYouNotifier.areAlertsAllowed(this@MainActivity)
+                showNotificationSettings = true
             },
-            snackbarHost = { SnackbarHost(snackbar) },
-        ) { inner ->
-            Box(Modifier.padding(inner).fillMaxSize()) {
-                when (stage) {
-                    Stage.Setup -> SetupScreen(loading, problem, onFingerprintSettings = { openFingerprintSettings() }) { url -> scope.launch { pair(url) } }
-                    Stage.Waiting -> WaitingScreen(fingerprints.first, fingerprints.second, loading, problem,
-                        onCheck = { scope.launch { refresh() } }, onStartOver = { confirmStartOver = true })
-                    Stage.Home -> PullToRefreshBox(isRefreshing = loading, onRefresh = { scope.launch { refresh() } }) {
-                        HomeScreen(feed ?: Feed(emptyList(), emptyList()), problem, busyId) { item, approve -> scope.launch { decide(item, approve) } }
-                    }
-                }
+            onRefresh = { scope.launch { refresh(fromPull = false) } },
+            onStartOver = { confirmStartOver = true },
+        ) {
+            when (stage) {
+                Stage.Setup -> SetupScreen(
+                    loading = loading,
+                    problem = problem,
+                    onFingerprintSettings = { openFingerprintSettings() },
+                    onPair = { url -> scope.launch { pair(url) } },
+                )
+                Stage.Waiting -> WaitingScreen(
+                    deviceFingerprint = fingerprints.first,
+                    decideFingerprint = fingerprints.second,
+                    loading = loading,
+                    problem = problem,
+                    onCheck = { scope.launch { refresh(fromPull = false) } },
+                    onStartOver = { confirmStartOver = true },
+                )
+                Stage.Loading -> LoadingScreen(
+                    onStartOver = { confirmStartOver = true },
+                )
+                Stage.Unreachable -> UnreachableScreen(
+                    message = problem ?: "Can't reach Staple. Is Tailscale on?",
+                    loading = loading,
+                    onRetry = { scope.launch { refresh(fromPull = false) } },
+                    onStartOver = { confirmStartOver = true },
+                )
+                Stage.Home -> HomeScreen(
+                    feed = feed ?: Feed(emptyList(), emptyList()),
+                    loading = loading,
+                    pullRefreshing = pullRefreshing,
+                    showingCached = showingCached,
+                    updatedAtLabel = updatedLabel(feedUpdatedAtMs),
+                    problem = problem,
+                    busyId = busyId,
+                    failedDecision = failedDecision,
+                    onRefresh = { scope.launch { refresh(fromPull = true) } },
+                    onDecide = { item, approve -> scope.launch { decide(item, approve) } },
+                    onDismissFailedDecision = { failedDecision = null },
+                )
             }
         }
         if (confirmStartOver) AlertDialog(
@@ -422,111 +457,6 @@ class MainActivity : FragmentActivity() {
             }
         }
         // While waiting for his yes on the board, look again every 10 seconds.
-        if (stage == Stage.Waiting) LaunchedEffect(Unit) { while (true) { delay(10_000); refresh() } }
-    }
-}
-
-@Composable
-private fun StapleTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val context = LocalContext.current
-    val colors = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-    MaterialTheme(colorScheme = colors, content = content)
-}
-
-@Composable
-private fun SetupScreen(loading: Boolean, problem: String?, onFingerprintSettings: () -> Unit, onPair: (String) -> Unit) {
-    var url by remember { mutableStateOf("") }
-    val valid = normaliseServerUrl(url)
-    Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Pair this phone", style = MaterialTheme.typography.headlineSmall)
-        Text("Enter the Staple server's private address. The phone makes its own key, asks to pair, and waits for your yes on the board.")
-        OutlinedTextField(
-            value = url, onValueChange = { url = it }, singleLine = true, label = { Text("Staple address") },
-            placeholder = { Text("staple.your-tailnet.ts.net:3100") },
-            supportingText = { Text(if (url.contains("http://")) "Only https addresses: decisions never go in the clear." else "https:// is added for you. Tailscale must be on.") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
-            isError = url.contains("http://"),
-        )
-        Button(onClick = { valid?.let(onPair) }, enabled = valid != null && !loading, modifier = Modifier.fillMaxWidth()) {
-            Text(if (loading) "Asking…" else "Pair")
-        }
-        problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (problem == NO_FINGERPRINT) OutlinedButton(onClick = onFingerprintSettings, modifier = Modifier.fillMaxWidth()) { Text("Add a fingerprint") }
-    }
-}
-
-@Composable
-private fun WaitingScreen(deviceFingerprint: String, decideFingerprint: String, loading: Boolean, problem: String?, onCheck: () -> Unit, onStartOver: () -> Unit) {
-    Column(Modifier.padding(24.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        CircularProgressIndicator()
-        Text("Waiting for your yes on the board", style = MaterialTheme.typography.headlineSmall)
-        Text("Approve \"Pair this phone?\" on the Staple board. Check both keys match:")
-        Text("Phone key", style = MaterialTheme.typography.labelMedium)
-        Text(deviceFingerprint, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("Fingerprint key", style = MaterialTheme.typography.labelMedium)
-        Text(decideFingerprint, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Button(onClick = onCheck, enabled = !loading) { Text(if (loading) "Checking…" else "Check now") }
-        problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        TextButton(onClick = onStartOver) { Text("Start over") }
-    }
-}
-
-@Composable
-private fun HomeScreen(feed: Feed, problem: String?, busyId: String?, onDecide: (NeedsYou, Boolean) -> Unit) {
-    val context = LocalContext.current
-    // Only web links: a feed item can't make the phone open some other app's intent or a local file.
-    val open: (String?) -> Unit = { url -> openableLink(url)?.let { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } } }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        problem?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
-        item { Section("Needs you", feed.needsYou.size) }
-        if (feed.needsYou.isEmpty()) item { Text("Nothing needs you right now.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(feed.needsYou, key = { "n-" + it.id }) { item -> NeedsYouCard(item, busyId == item.id, open, onDecide) }
-        item { Spacer(Modifier.height(8.dp)); Section("What's happening", feed.info.size) }
-        if (feed.info.isEmpty()) item { Text("Nothing new.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(feed.info, key = { "i-" + it.id }) { item -> InfoRow(item, open) }
-    }
-}
-
-@Composable
-private fun Section(title: String, count: Int) {
-    Text(if (count > 0) "$title ($count)" else title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-}
-
-@Composable
-private fun NeedsYouCard(item: NeedsYou, busy: Boolean, open: (String?) -> Unit, onDecide: (NeedsYou, Boolean) -> Unit) {
-    Card(
-        Modifier.fillMaxWidth().clickable(enabled = openableLink(item.url) != null) { open(item.url) },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(item.title, style = MaterialTheme.typography.titleMedium)
-            if (item.detail.isNotBlank()) Text(item.detail, maxLines = 4, overflow = TextOverflow.Ellipsis)
-            Text(ago(item.createdAt), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (item.decidable) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = { onDecide(item, true) }, enabled = !busy) { Text(if (busy) "Sending…" else "Approve") }
-                    OutlinedButton(onClick = { onDecide(item, false) }, enabled = !busy) { Text("Reject") }
-                }
-            } else {
-                Text("Go-live is a typed yes on the board for now.", style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
-}
-
-@Composable
-private fun InfoRow(item: Info, open: (String?) -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(enabled = openableLink(item.url) != null) { open(item.url) }.padding(vertical = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (item.status.isNotBlank()) AssistChip(onClick = { open(item.url) }, label = { Text(item.status) })
-            Text(item.title, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Text("${item.kind} · ${ago(item.at)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        HorizontalDivider(Modifier.padding(top = 8.dp))
+        if (stage == Stage.Waiting) LaunchedEffect(Unit) { while (true) { delay(10_000); refresh(fromPull = false) } }
     }
 }

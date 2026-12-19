@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("io.github.takahirom.roborazzi")
 }
 
 android {
@@ -56,18 +57,38 @@ android {
     }
 
     testOptions {
-        unitTests.all {
-            it.testLogging {
-                events("passed", "skipped", "failed")
-                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.systemProperties["robolectric.pixelCopyRenderMode"] = "hardware"
+                it.jvmArgs(
+                    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+                    "--add-opens=java.base/java.util=ALL-UNNAMED",
+                    "--add-opens=java.base/java.io=ALL-UNNAMED",
+                    "--add-opens=java.base/java.net=ALL-UNNAMED",
+                    "--add-opens=java.base/java.security=ALL-UNNAMED",
+                    "--add-opens=java.base/java.text=ALL-UNNAMED",
+                    "--add-opens=java.base/jdk.internal.access=ALL-UNNAMED",
+                    "--add-opens=java.desktop/java.awt.font=ALL-UNNAMED",
+                )
+                it.testLogging {
+                    events("passed", "skipped", "failed")
+                    exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                }
             }
         }
     }
 }
 
+roborazzi {
+    outputDir.set(layout.buildDirectory.dir("outputs/screenshots"))
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
+    debugImplementation(composeBom)
+    "testDebugImplementation"(composeBom)
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
@@ -80,4 +101,10 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Android's org.json is a stub on the JVM; tests use the real library.
     testImplementation("org.json:json:20240303")
+    // #275: JVM Compose UI and screenshot tests (debug unit tests only; not shipped in release APK).
+    "testDebugImplementation"("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    "testDebugImplementation"("org.robolectric:robolectric:4.14.1")
+    "testDebugImplementation"("io.github.takahirom.roborazzi:roborazzi:1.44.0")
+    "testDebugImplementation"("io.github.takahirom.roborazzi:roborazzi-compose:1.44.0")
 }
