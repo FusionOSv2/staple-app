@@ -40,8 +40,25 @@ jobs:
       - name: Lint
         run: gradle lintRelease --stacktrace
 
-      # Signed with the debug key (no release key yet: that needs Warwick's yes).
+      # The stable signing key, if its secrets are set (a new key: needs Warwick's yes, asked 19 Dec). Without it the debug
+      # key signs, and an update then needs an uninstall and a fresh pairing. Never printed.
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.STAPLE_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/staple.p12"
+            echo "STAPLE_KEYSTORE_FILE=$RUNNER_TEMP/staple.p12" >> "$GITHUB_ENV"
+            echo "Signing with the stable key."
+          else
+            echo "No STAPLE_KEYSTORE_B64 secret: signing with the debug key."
+          fi
+
       - name: Build APK
+        env:
+          STAPLE_KEYSTORE_PASSWORD: ${{ secrets.STAPLE_KEYSTORE_PASSWORD }}
+          STAPLE_KEY_ALIAS: ${{ secrets.STAPLE_KEY_ALIAS }}
+          STAPLE_KEY_PASSWORD: ${{ secrets.STAPLE_KEY_PASSWORD }}
         run: gradle assembleRelease --stacktrace
 
       - name: Size
@@ -52,3 +69,29 @@ jobs:
           name: staple-app-apk
           path: app/build/outputs/apk/release/app-release.apk
           retention-days: 30
+
+  # Every build of main becomes a GitHub Release with the APK attached, so the phone can download it in one tap
+  # (no sign-in, no zip): https://github.com/FusionOSv2/staple-app/releases/latest/download/staple-app.apk
+  # Marley's ruling, 19 Dec: covered by the repo being public on Warwick's word.
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: staple-app-apk
+
+      - name: Publish the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mv app-release.apk staple-app.apk
+          gh release create "build-${{ github.run_number }}" staple-app.apk \
+            --target "${{ github.sha }}" \
+            --title "Staple App 0.1.${{ github.run_number }}" \
+            --notes "Built from ${{ github.sha }}. Install: open this on the phone, tap staple-app.apk, allow installs from your browser once." \
+            --latest
