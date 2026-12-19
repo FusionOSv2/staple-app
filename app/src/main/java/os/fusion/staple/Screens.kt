@@ -671,18 +671,19 @@ private fun SectionHeader(title: String, count: Int, accent: Boolean) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.align(Alignment.CenterVertically),
         )
         if (count > 0) {
             StatusPill(
                 text = count.toString(),
                 containerColor = if (accent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = if (accent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.align(Alignment.CenterVertically),
             )
         }
     }
@@ -757,7 +758,6 @@ private fun NeedsYouCard(
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 StatusPill(
                     text = if (item.decidable) "Approval" else "Release",
@@ -771,11 +771,13 @@ private fun NeedsYouCard(
                     } else {
                         MaterialTheme.colorScheme.onSecondaryContainer
                     },
+                    modifier = Modifier.align(Alignment.CenterVertically),
                 )
                 Text(
                     text = ago(item.createdAt, now),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.CenterVertically),
                 )
             }
             Text(
@@ -930,16 +932,21 @@ private fun InfoRow(item: Info, open: (String?) -> Unit, now: Instant) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 if (item.status.isNotBlank()) {
                     val (bg, fg) = infoStatusColors(item.status)
-                    StatusPill(text = item.status, containerColor = bg, contentColor = fg)
+                    StatusPill(
+                        text = item.status,
+                        containerColor = bg,
+                        contentColor = fg,
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                    )
                 }
                 Text(
                     text = "${item.kind} · ${ago(item.at, now)}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.CenterVertically),
                 )
             }
             Text(
@@ -965,8 +972,14 @@ private fun infoStatusColors(status: String): Pair<Color, Color> {
 }
 
 @Composable
-private fun StatusPill(text: String, containerColor: Color, contentColor: Color) {
+private fun StatusPill(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+) {
     Surface(
+        modifier = modifier,
         shape = RoundedCornerShape(999.dp),
         color = containerColor,
         contentColor = contentColor,
