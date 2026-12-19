@@ -103,6 +103,8 @@ class MainActivity : FragmentActivity() {
             else -> Stage.Waiting   // the first feed call says whether the board has approved it
         }
         lifecycleScope.launch { readFingerprints() }
+        // A widget on the home screen keeps its 30-minute refresh, also after an app update.
+        if (StapleWidget.hasWidgets(this)) WidgetRefresh.schedule(this)
         // Refresh on every open: each time the app comes to the front.
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.RESUMED) { refresh() } }
         setContent { StapleTheme { Screen() } }
@@ -154,14 +156,18 @@ class MainActivity : FragmentActivity() {
         if (prefs.serverUrl == null) return
         loading = true
         try {
-            feed = withContext(Dispatchers.IO) { api().feed(id) }
+            val fresh = withContext(Dispatchers.IO) { api().feed(id) }
+            feed = fresh
             stage = Stage.Home; problem = null
+            WidgetRefresh.show(this, snapshotOf(fresh, System.currentTimeMillis()))
         } catch (e: NotApprovedException) {
             stage = Stage.Waiting; problem = null
+            WidgetRefresh.show(this, snapshotOfFailure(e, System.currentTimeMillis()))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             problem = friendlyProblem(e)
+            WidgetRefresh.show(this, snapshotOfFailure(e, System.currentTimeMillis()))
         } finally { loading = false }
     }
 
@@ -226,6 +232,7 @@ class MainActivity : FragmentActivity() {
         prefs.clear()
         runCatching { signer.reset() }; runCatching { decideKey.reset() }
         feed = null; problem = null; stage = Stage.Setup
+        WidgetRefresh.show(this, WidgetSnapshot(WidgetStatus.NotPaired))
         fingerprints = "…" to "…"
     }
 
