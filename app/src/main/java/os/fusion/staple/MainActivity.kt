@@ -268,7 +268,7 @@ class MainActivity : FragmentActivity() {
         fingerprints = "…" to "…"
     }
 
-    private fun setNotificationsEnabled(enabled: Boolean) {
+    private fun applyNotificationsEnabled(enabled: Boolean) {
         notificationStore.enabled = enabled
         notificationsEnabled = enabled
         WidgetRefresh.syncSchedule(this)
@@ -381,7 +381,7 @@ class MainActivity : FragmentActivity() {
                             Text("Background alerts", style = MaterialTheme.typography.titleSmall)
                             Text("Checks about every 30 minutes over Tailscale. No Google push.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(checked = notificationsEnabled, onCheckedChange = { setNotificationsEnabled(it) })
+                        Switch(checked = notificationsEnabled, onCheckedChange = { applyNotificationsEnabled(it) })
                     }
                     when {
                         !notificationsEnabled -> Text(
