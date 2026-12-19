@@ -27,7 +27,7 @@ class FeedParserTest {
         assertEquals(Info("b-9", "build", "PR 233 CI", "passed", "2026-12-19T12:00:00Z", "https://github.com/x/y/actions/runs/9"), feed.info[0])
     }
 
-    @Test fun `only approvals can be decided; a release can't`() {
+    @Test fun `only approvals can be decided, a release can't`() {
         val feed = FeedParser.parse(sample)
         assertTrue(feed.needsYou[0].decidable)
         assertFalse(feed.needsYou[1].decidable)

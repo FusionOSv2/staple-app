@@ -1,7 +1,5 @@
 package os.fusion.staple
 
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -11,14 +9,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
-import java.net.InetSocketAddress
 
 /** The API client against a fake Staple server that checks signatures the way #241 does. */
 class StapleApiTest {
     private data class Seen(val method: String, val path: String, val headers: Map<String, String?>, val body: String)
 
-    private lateinit var server: HttpServer
-    private val seen = mutableListOf<Seen>()
+    private lateinit var server: FakeServer
+    private val seen: MutableList<Seen> = java.util.Collections.synchronizedList(mutableListOf())  // filled on the server thread
     private var reply: (Seen) -> Pair<Int, String> = { 200 to "{}" }
     private val signer = TestSigner()
     private val decideKey = TestSigner()
@@ -26,24 +23,18 @@ class StapleApiTest {
     private lateinit var api: StapleApi
 
     @Before fun start() {
-        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { ex: HttpExchange ->
-            val s = Seen(ex.requestMethod, ex.requestURI.toString(),
-                listOf(RequestSigning.HEADER_DEVICE, RequestSigning.HEADER_TIME, RequestSigning.HEADER_SIGNATURE, "Content-Type").associateWith { ex.requestHeaders.getFirst(it) },
-                ex.requestBody.readBytes().toString(Charsets.UTF_8))
+        server = FakeServer { r ->
+            val s = Seen(r.method, r.path,
+                listOf(RequestSigning.HEADER_DEVICE, RequestSigning.HEADER_TIME, RequestSigning.HEADER_SIGNATURE, "Content-Type").associateWith { r.header(it) },
+                r.body)
             seen.add(s)
-            val (status, body) = reply(s)
-            val bytes = body.toByteArray()
-            ex.sendResponseHeaders(status, if (bytes.isEmpty()) -1 else bytes.size.toLong())
-            if (bytes.isNotEmpty()) ex.responseBody.use { it.write(bytes) }
-            ex.close()
+            reply(s)
         }
-        server.start()
         // The real app only allows https; the fake server is plain http on the loopback.
-        api = StapleApi("http://127.0.0.1:${server.address.port}/", signer, now = { time })
+        api = StapleApi("http://127.0.0.1:${server.port}/", signer, now = { time })
     }
 
-    @After fun stop() = server.stop(0)
+    @After fun stop() = server.stop()
 
     private fun signatureOk(s: Seen, key: TestSigner = signer): Boolean =
         verify(key.publicKeyBase64, RequestSigning.stringToSign(s.method, s.path, s.headers[RequestSigning.HEADER_TIME]!!.toLong(), s.body.toByteArray()), s.headers[RequestSigning.HEADER_SIGNATURE]!!)
