@@ -73,8 +73,7 @@
                 android:layout_width="22dp"
                 android:layout_height="22dp"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_mic"
-                android:tint="@color/widget_button_text" />
+                android:src="@drawable/ic_mic" />
 
             <TextView
                 android:layout_width="match_parent"
@@ -106,8 +105,7 @@
                 android:layout_width="22dp"
                 android:layout_height="22dp"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_new_chat"
-                android:tint="@color/widget_button_text" />
+                android:src="@drawable/ic_new_chat" />
 
             <TextView
                 android:layout_width="match_parent"
