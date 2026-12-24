@@ -64,7 +64,7 @@ class WidgetFitTest {
             if (longTitle && t.id == R.id.widget_line) continue
             for (i in 0 until l.lineCount) {
                 assertEquals("$say is shortened", 0, l.getEllipsisCount(i))
-                assertTrue("$say is too wide", l.getLineWidth(i) <= t.width + 1)
+                assertTrue("$say is too wide", l.getLineMax(i) <= t.width + 1)   // without the space a line wraps at
                 val end = l.getLineEnd(i)
                 assertTrue("$say breaks inside a word", end == t.text.length || t.text[end - 1].isWhitespace())
             }

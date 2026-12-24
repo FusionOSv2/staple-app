@@ -25,16 +25,23 @@ class JarvisDialogTest {
     @get:Rule val rule = createComposeRule()
     private val did = mutableListOf<String>()
 
-    private fun show(step: JarvisStep, opens: Boolean = true) = rule.setContent {
-        StapleTheme(darkTheme = false) {
-            JarvisDialog(step, opens, onSave = { did += "save $it" }, onRetry = { did += "retry" }, onChange = { did += "change" }, onClose = { did += "close" })
+    /** The clock is moved by hand: a text cursor blinks for ever, so waiting for the window to go still never ends. */
+    private fun show(step: JarvisStep, opens: Boolean = true) {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            StapleTheme(darkTheme = false) {
+                JarvisDialog(step, opens, onSave = { did += "save $it" }, onRetry = { did += "retry" }, onChange = { did += "change" }, onClose = { did += "close" })
+            }
         }
+        settle()
     }
+    private fun settle() = rule.mainClock.advanceTimeBy(400L)
 
     @Test fun asksForTheAddressOnce() {
         show(JarvisStep.Address(""))
         rule.onNodeWithText("Save and open").assertIsNotEnabled()
         rule.onNode(hasSetTextAction()).performTextInput("jarvis.example:8443/chat")
+        settle()
         rule.onNodeWithText("Save and open").assertIsEnabled()
         rule.onNode(isDialog()).captureRoboImage("build/outputs/screenshots/40_jarvis_address.png")
         rule.onNodeWithText("Save and open").performClick()
