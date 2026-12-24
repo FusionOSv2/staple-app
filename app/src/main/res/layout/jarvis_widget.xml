@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- staple#404: JARVIS's widget. The words open Staple; the buttons open JARVIS. The words shrink to fit their space, so nothing is cut off at any size or text setting; WidgetViews hides what there's no room for. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:clipToOutline="true"
+    android:orientation="vertical"
+    android:padding="8dp">
+
+    <TextView
+        android:id="@+id/widget_headline"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="4"
+        android:autoSizeMaxTextSize="18sp"
+        android:autoSizeMinTextSize="9dp"
+        android:autoSizeTextType="uniform"
+        android:ellipsize="end"
+        android:gravity="bottom|start"
+        android:includeFontPadding="false"
+        android:maxLines="2"
+        android:textColor="@color/widget_text"
+        android:text="@string/widget_loading"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/widget_line"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="3"
+        android:autoSizeMaxTextSize="14sp"
+        android:autoSizeMinTextSize="11dp"
+        android:autoSizeTextType="uniform"
+        android:ellipsize="end"
+        android:gravity="top|start"
+        android:includeFontPadding="false"
+        android:maxLines="2"
+        android:textColor="@color/widget_text" />
+
+    <TextView
+        android:id="@+id/widget_footer"
+        android:layout_width="match_parent"
+        android:layout_height="16dp"
+        android:autoSizeMaxTextSize="11sp"
+        android:autoSizeMinTextSize="8dp"
+        android:autoSizeTextType="uniform"
+        android:ellipsize="end"
+        android:gravity="center_vertical|start"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textColor="@color/widget_text_muted" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="4dp"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/widget_talk"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/widget_button"
+            android:contentDescription="@string/jarvis_talk_long"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="3dp">
+
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_mic"
+                android:tint="@color/widget_button_text" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="17dp"
+                android:autoSizeMaxTextSize="13sp"
+                android:autoSizeMinTextSize="8dp"
+                android:autoSizeTextType="uniform"
+                android:gravity="center"
+                android:importantForAccessibility="no"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="@string/jarvis_talk"
+                android:textColor="@color/widget_button_text" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/widget_new_chat"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_button"
+            android:contentDescription="@string/jarvis_new_chat_long"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="3dp">
+
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_new_chat"
+                android:tint="@color/widget_button_text" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="17dp"
+                android:autoSizeMaxTextSize="13sp"
+                android:autoSizeMinTextSize="8dp"
+                android:autoSizeTextType="uniform"
+                android:gravity="center"
+                android:importantForAccessibility="no"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="@string/jarvis_new_chat"
+                android:textColor="@color/widget_button_text" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

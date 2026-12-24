@@ -22,6 +22,16 @@
             </intent-filter>
         </activity>
 
+        <!-- staple#404: the small window a JARVIS button opens. Only this app can start it. -->
+        <activity
+            android:name=".JarvisActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/jarvis_name"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Staple.Window"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- #252: the home-screen widget. Not exported beyond the launcher's own broadcasts. -->
         <receiver
             android:name=".StapleWidget"
@@ -32,6 +42,18 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/staple_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".JarvisWidget"
+            android:exported="false"
+            android:label="@string/jarvis_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/jarvis_widget_info" />
         </receiver>
     </application>
 </manifest>
