@@ -80,6 +80,7 @@ internal fun StapleScreenScaffold(
     onOpenNotifications: () -> Unit,
     onRefresh: () -> Unit,
     onStartOver: () -> Unit,
+    onJarvisAddress: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     Scaffold(
@@ -93,6 +94,7 @@ internal fun StapleScreenScaffold(
                 onOpenNotifications = onOpenNotifications,
                 onRefresh = onRefresh,
                 onStartOver = onStartOver,
+                onJarvisAddress = onJarvisAddress,
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -116,6 +118,7 @@ private fun StapleTopBar(
     onOpenNotifications: () -> Unit,
     onRefresh: () -> Unit,
     onStartOver: () -> Unit,
+    onJarvisAddress: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.background) {
@@ -181,6 +184,13 @@ private fun StapleTopBar(
                                     },
                                 )
                             }
+                            DropdownMenuItem(
+                                text = { Text("JARVIS's address") },
+                                onClick = {
+                                    menuExpanded = false
+                                    onJarvisAddress()
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text("Start over") },
                                 onClick = {

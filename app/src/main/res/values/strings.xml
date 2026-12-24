@@ -5,4 +5,10 @@
     <string name="widget_loading">Staple</string>
     <string name="notification_channel_name">Needs you</string>
     <string name="notification_channel_description">Alerts when something new needs you in Staple</string>
+    <string name="jarvis_name">JARVIS</string>
+    <string name="jarvis_widget_description">Talk to JARVIS, start a new chat, and see how many things need you</string>
+    <string name="jarvis_talk">Talk</string>
+    <string name="jarvis_talk_long">Talk to JARVIS</string>
+    <string name="jarvis_new_chat">New chat</string>
+    <string name="jarvis_new_chat_long">New chat with JARVIS</string>
 </resources>

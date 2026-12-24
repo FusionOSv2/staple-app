@@ -376,6 +376,7 @@ class MainActivity : FragmentActivity() {
             },
             onRefresh = { scope.launch { refresh(fromPull = false) } },
             onStartOver = { confirmStartOver = true },
+            onJarvisAddress = { startActivity(JarvisActivity.intent(this, door = null)) },
         ) {
             when (stage) {
                 Stage.Setup -> SetupScreen(

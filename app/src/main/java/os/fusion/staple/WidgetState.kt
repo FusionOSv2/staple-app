@@ -43,6 +43,19 @@ fun widgetText(s: WidgetSnapshot, zone: ZoneId = ZoneId.systemDefault()): Widget
     }
 }
 
+/** Longer than this without a check and the count is no longer news: four missed 30-minute refreshes. */
+const val WIDGET_STALE_MS = 2 * 60 * 60 * 1000L
+
+/**
+ * The words to put on the widget now (staple#404). A count too old to trust isn't shown. The time always carries its day,
+ * because the phone can leave a widget undrawn overnight, and yesterday's 09:10 must never read as today's.
+ */
+fun widgetNow(s: WidgetSnapshot, now: Long, zone: ZoneId = ZoneId.systemDefault()): WidgetText {
+    val at = if (s.checkedAt > 0) "Checked " + DateTimeFormatter.ofPattern("EEE HH:mm", java.util.Locale.UK).withZone(zone).format(Instant.ofEpochMilli(s.checkedAt)) else ""
+    val old = s.status == WidgetStatus.Ok && (now - s.checkedAt > WIDGET_STALE_MS || s.checkedAt > now + WIDGET_STALE_MS)
+    return if (old) WidgetText("Not checked lately", "Open Staple to check", at) else widgetText(s, zone).copy(footer = at)
+}
+
 /** What a failed feed call means for the widget. */
 fun snapshotOfFailure(e: Throwable, now: Long): WidgetSnapshot =
     if (e is NotApprovedException) WidgetSnapshot(WidgetStatus.Waiting, checkedAt = now)

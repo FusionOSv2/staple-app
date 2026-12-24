@@ -1,12 +1,11 @@
 package os.fusion.staple
 
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
-import android.widget.RemoteViews
+import android.os.Build
+import android.os.Bundle
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
@@ -17,44 +16,51 @@ import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 
 /**
- * #252: the home-screen widget. How many things need Warwick and the newest one's title, from the same signed feed as
- * the app. Tapping it opens the app on Home. WorkManager refreshes it every 30 minutes (no polling of its own); the app
+ * #252: a home-screen widget fed by the same signed feed as the app: how many things need Warwick, and the newest one's
+ * title. Tapping it opens the app on Home. WorkManager refreshes it every 30 minutes (no polling of its own); the app
  * refreshes it whenever the app itself refreshes.
  */
-class StapleWidget : AppWidgetProvider() {
+abstract class FeedWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        render(context, manager, ids)
+        Widgets.renderAll(context)
         WidgetRefresh.now(context)
     }
 
+    /** Before Android 12 the launcher can't choose a size by itself, so it's drawn again. */
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
+        Widgets.renderAll(context)
+
     override fun onEnabled(context: Context) = WidgetRefresh.syncSchedule(context)
     override fun onDisabled(context: Context) = WidgetRefresh.syncSchedule(context)
+}
 
-    companion object {
-        /** Show the last snapshot on every Staple widget, if there are any. */
-        fun renderAll(context: Context) {
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, StapleWidget::class.java))
-            if (ids.isNotEmpty()) render(context, manager, ids)
-        }
+class StapleWidget : FeedWidget()
 
-        fun hasWidgets(context: Context): Boolean =
-            AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, StapleWidget::class.java)).isNotEmpty()
+/** staple#404: the same count, with Talk and New chat buttons that go straight to JARVIS. */
+class JarvisWidget : FeedWidget()
 
-        private fun render(context: Context, manager: AppWidgetManager, ids: IntArray) {
-            val text = widgetText(WidgetStore(context).load())
-            val open = PendingIntent.getActivity(
-                context, 0,
-                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            val views = RemoteViews(context.packageName, R.layout.staple_widget).apply {
-                setTextViewText(R.id.widget_headline, text.headline)
-                setTextViewText(R.id.widget_line, text.line)
-                setTextViewText(R.id.widget_footer, text.footer)
-                setOnClickPendingIntent(R.id.widget_root, open)
+internal object Widgets {
+    private fun ids(context: Context, form: WidgetForm): IntArray =
+        AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, form.provider))
+
+    fun any(context: Context): Boolean = WidgetForm.entries.any { ids(context, it).isNotEmpty() }
+
+    /** Show the last snapshot on every widget, if there are any. */
+    fun renderAll(context: Context) {
+        val manager = AppWidgetManager.getInstance(context)
+        val text = widgetNow(WidgetStore(context).load(), System.currentTimeMillis())
+        for (form in WidgetForm.entries) {
+            val ids = ids(context, form)
+            if (ids.isEmpty()) continue
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) manager.updateAppWidget(ids, WidgetViews.allSizes(context, form, text))
+            else for (id in ids) {
+                val o = manager.getAppWidgetOptions(id)
+                val size = form.fitting(
+                    o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).toFloat(),
+                    o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT).toFloat(),
+                )
+                manager.updateAppWidget(id, WidgetViews.at(context, form, size, text))
             }
-            manager.updateAppWidget(ids, views)
         }
     }
 }
@@ -98,7 +104,7 @@ object WidgetRefresh {
         val prefs = Prefs(context)
         val paired = prefs.serverUrl != null && prefs.deviceId != null
         val wantNotifications = paired && NotificationStore(context).enabled
-        if (StapleWidget.hasWidgets(context) || wantNotifications) schedule(context) else cancel(context)
+        if (Widgets.any(context) || wantNotifications) schedule(context) else cancel(context)
     }
 
     fun now(context: Context) {
@@ -136,6 +142,6 @@ object WidgetRefresh {
     /** Save a snapshot and redraw the widgets. The app calls this after its own refreshes. */
     fun show(context: Context, snapshot: WidgetSnapshot) {
         WidgetStore(context).save(snapshot)
-        StapleWidget.renderAll(context)
+        Widgets.renderAll(context)
     }
 }
