@@ -1,5 +1,6 @@
 package os.fusion.staple
 
+import android.os.Looper
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -28,6 +29,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
@@ -49,7 +51,10 @@ class QuestionCardTest {
     private var item by mutableStateOf(question)
     private var problem by mutableStateOf<AnswerProblem?>(null)
 
-    private fun settle() = rule.mainClock.advanceTimeBy(400L)
+    private fun settle() {
+        shadowOf(Looper.getMainLooper()).idle()   // hands a changed question to the screen before its next frame
+        rule.mainClock.advanceTimeBy(400L)
+    }
     private fun show() {
         rule.mainClock.autoAdvance = false
         rule.setContent {
@@ -92,6 +97,8 @@ class QuestionCardTest {
             problem = AnswerProblem("q-1", question.question, "This question changed after you opened it, so nothing was saved.", settled = true)
         }
         settle()
+        rule.onNodeWithText("Can the server go down for two hours tonight?").assertExists()
+        rule.onNodeWithText("Yes, tonight", substring = true).assertIsNotSelected()
         rule.onNodeWithText("Send answer").assertIsNotEnabled()
         rule.onNodeWithText("This question changed after you opened it, so nothing was saved.").assertExists()
         rule.onRoot().captureRoboImage("build/outputs/screenshots/53_question_changed.png")
@@ -100,8 +107,10 @@ class QuestionCardTest {
     @Test fun oneThePhoneCantAnswerSaysWhere() {
         item = question.copy(canAnswer = false)
         show()
-        rule.onNodeWithText("This one has to be answered on the board.").assertExists()
+        rule.onNodeWithText("This one can't be answered here. Open it on the board.").assertExists()
+        rule.onNodeWithText("Open it on the board").assertExists()
         rule.onNodeWithText("Send answer").assertDoesNotExist()
+        rule.onRoot().captureRoboImage("build/outputs/screenshots/55_question_for_the_board.png")
     }
 
     private fun home(name: String, dark: Boolean, scale: Float = 1f, feed: Feed, failed: AnswerProblem? = null) {

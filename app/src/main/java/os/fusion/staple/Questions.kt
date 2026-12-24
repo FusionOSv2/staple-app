@@ -134,7 +134,7 @@ internal fun QuestionCard(
                     modifier = Modifier.align(Alignment.CenterVertically),
                 )
                 Text(
-                    text = "${item.asker} · ${ago(item.askedAt, now)}",
+                    text = listOf(item.asker, ago(item.askedAt, now)).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.CenterVertically),
@@ -180,7 +180,7 @@ internal fun QuestionCard(
                 shape = RoundedCornerShape(12.dp),
             ) { Text(if (busy) "Sending…" else "Send answer") }
             else Text(
-                text = "This one has to be answered on the board.",
+                text = "This one can't be answered here. Open it on the board.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -189,7 +189,7 @@ internal fun QuestionCard(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (openableLink(item.url) != null) TextButton(onClick = { open(item.url) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Open the card") }
+            if (openableLink(item.url) != null) TextButton(onClick = { open(item.url) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (item.canAnswer) "Open the card" else "Open it on the board") }
         }
     }
 }

@@ -51,23 +51,40 @@ object FeedParser {
         )
     }
 
-    /** staple#409. An older server sends none. One without its wording can't be answered safely, so it's skipped. */
-    private fun questions(array: JSONArray?): List<Question> = objects(array).mapNotNull { o ->
-        Question(
-            id = o.str("id") ?: return@mapNotNull null,
+    /**
+     * staple#409. An older server sends none. Nothing the server lists is ever dropped: a question this app can't show whole
+     * keeps its place in the list and is answered on the board.
+     */
+    private fun questions(array: JSONArray?): List<Question> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).map { i -> question(array.optJSONObject(i) ?: JSONObject(), i) }.distinctBy { it.id }
+    }
+
+    private fun question(o: JSONObject, index: Int): Question {
+        val sent = o.optJSONArray("choices")
+        val choices = objects(sent).mapNotNull { c ->
+            val id = c.str("id")
+            val label = c.str("label")
+            if (id == null || label == null) null else Choice(id, label, c.str("detail") ?: "", c.optBoolean("pick", false))
+        }
+        val words = o.str("question")
+        val wording = o.str("wording")
+        val ownWords = o.optBoolean("ownWords", false)
+        val whole = o.str("id") != null && words != null && wording != null &&
+            choices.size == (sent?.length() ?: 0) && choices.distinctBy { it.id }.size == choices.size && (choices.isNotEmpty() || ownWords)
+        return Question(
+            id = o.str("id") ?: "unreadable-$index",
             card = o.str("card") ?: "",
             cardTitle = o.str("cardTitle") ?: "",
             askedBy = o.str("askedBy"),
-            question = o.str("question") ?: return@mapNotNull null,
+            question = words ?: "A question this app can't show",
             because = o.str("because") ?: "",
-            choices = objects(o.optJSONArray("choices")).mapNotNull { c ->
-                Choice(c.str("id") ?: return@mapNotNull null, c.str("label") ?: return@mapNotNull null, c.str("detail") ?: "", c.optBoolean("pick", false))
-            },
-            ownWords = o.optBoolean("ownWords", false),
-            canAnswer = o.optBoolean("canAnswer", false),
+            choices = choices,
+            ownWords = ownWords,
+            canAnswer = whole && o.optBoolean("canAnswer", false),
             neededBy = o.str("neededBy"),
             askedAt = o.str("askedAt") ?: "",
-            wording = o.str("wording") ?: return@mapNotNull null,
+            wording = wording ?: "",
             url = o.str("url"),
         )
     }

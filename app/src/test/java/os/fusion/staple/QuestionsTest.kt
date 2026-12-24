@@ -16,15 +16,31 @@ class QuestionsTest {
     private val json = """{"needsYou":[{"id":"ap-1","kind":"approval","title":"Approve it?","createdAt":"2026-12-19T10:00:00Z"}],"info":[],
         "questions":[{"id":"q-1","card":"STA-12","cardTitle":"Move the server","askedBy":"Mack","question":"Can it go down tonight?","because":"Nobody uses it then",
         "choices":[{"id":"choice_1","label":"Yes","detail":"Down for two minutes","pick":true},{"id":"choice_2","label":"Wait","detail":null,"pick":false}],
-        "ownWords":true,"canAnswer":true,"neededBy":"2026-12-28T09:00:00.000Z","askedAt":"2026-12-19T12:00:00.000Z","wording":"abc","url":null},
-        {"id":"q-2","question":"No wording, so no safe answer"}]}"""
+        "ownWords":true,"canAnswer":true,"neededBy":"2026-12-28T09:00:00.000Z","askedAt":"2026-12-19T12:00:00.000Z","wording":"abc","url":null}]}"""
     private val feed = FeedParser.parse(json)
     private val q = feed.questions.single()
 
-    @Test fun `a question is read whole, and one without its wording is skipped`() {
+    @Test fun `a question is read whole`() {
         assertEquals("Can it go down tonight?", q.question); assertEquals("Mack", q.asker); assertEquals("abc", q.wording)
         assertEquals(listOf(Choice("choice_1", "Yes", "Down for two minutes", true), Choice("choice_2", "Wait", "", false)), q.choices)
         assertTrue(q.ownWords && q.canAnswer); assertNull(q.url)
+    }
+
+    @Test fun `a question the app can't show whole is still listed, for the board`() {
+        fun listed(vararg q: String) = FeedParser.parse("""{"needsYou":[],"info":[],"questions":[${q.joinToString(",")}]}""").questions
+        val good = """"id":"a","question":"Ready?","wording":"w","canAnswer":true"""
+        val odd = listOf(
+            """{"id":"a","question":"Ready?","canAnswer":true,"ownWords":true}""",
+            """{"id":"a","wording":"w","canAnswer":true,"ownWords":true}""",
+            """{$good,"choices":[{"id":"1","label":"Yes"},{"id":"2"}]}""",
+            """{$good,"choices":[{"id":"1","label":"Yes"},{"id":"1","label":"No"}]}""",
+            """{$good,"choices":[]}""",
+            """{}""", "7",
+        )
+        for (o in odd) assertFalse(o, listed(o).single().canAnswer)
+        assertTrue(listed("""{$good,"ownWords":true}""").single().canAnswer)
+        assertEquals("every one keeps its own place", 3, listed("{}", "7", """{$good}""").size)
+        assertEquals("A question this app can't show", listed("{}").single().question)
     }
 
     @Test fun `a server that sends no questions still gives a feed`() =
