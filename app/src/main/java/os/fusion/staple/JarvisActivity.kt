@@ -7,15 +7,29 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,7 +37,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
@@ -54,6 +71,7 @@ class JarvisActivity : ComponentActivity() {
         store = JarvisStore(this)
         door = JarvisDoor.entries.firstOrNull { it.name == intent.getStringExtra(DOOR) }
         go()
+        enableEdgeToEdge()
         setContent {
             StapleTheme {
                 JarvisDialog(
@@ -108,43 +126,54 @@ internal fun JarvisDialog(
             var typed by remember(step) { mutableStateOf(step.typed) }
             val address = jarvisAddress(typed)
             val hasHttp = typed.contains("http://", ignoreCase = true)
-            AlertDialog(
-                onDismissRequest = onClose,
-                title = { Text("JARVIS's address") },
-                text = {
-                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("The address you open JARVIS at. It stays on this phone.")
-                        OutlinedTextField(
-                            value = typed,
-                            onValueChange = { typed = it },
-                            singleLine = true,
-                            label = { Text("Address") },
-                            isError = hasHttp,
-                            supportingText = { Text(if (hasHttp) "Only https addresses." else "https:// is added for you.") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                },
-                confirmButton = { TextButton(onClick = { address?.let(onSave) }, enabled = address != null) { Text(if (opens) "Save and open" else "Save") } },
-                dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
-            )
+            Card("JARVIS's address", onClose, buttons = {
+                TextButton(onClick = onClose) { Text("Cancel") }
+                TextButton(onClick = { address?.let(onSave) }, enabled = address != null) { Text(if (opens) "Save and open" else "Save") }
+            }) {
+                Text("The address you open JARVIS at. It stays on this phone.")
+                OutlinedTextField(
+                    value = typed,
+                    onValueChange = { typed = it },
+                    singleLine = true,
+                    label = { Text("Address") },
+                    isError = hasHttp,
+                    supportingText = { Text(if (hasHttp) "Only https addresses." else "https:// is added for you.") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
-        JarvisStep.Opening -> AlertDialog(
-            onDismissRequest = onClose,
-            title = { Text("Opening JARVIS") },
-            text = { LinearProgressIndicator(Modifier.fillMaxWidth()) },
-            confirmButton = { TextButton(onClick = onClose) { Text("Cancel") } },
-        )
-        is JarvisStep.Problem -> AlertDialog(
-            onDismissRequest = onClose,
-            title = { Text("JARVIS didn't open") },
-            text = { Text(step.message) },
-            confirmButton = { TextButton(onClick = onRetry) { Text("Try again") } },
-            dismissButton = {
-                TextButton(onClick = onChange) { Text("Change address") }
-                TextButton(onClick = onClose) { Text("Close") }
-            },
-        )
+        JarvisStep.Opening -> Card("Opening JARVIS", onClose, buttons = { TextButton(onClick = onClose) { Text("Cancel") } }) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        is JarvisStep.Problem -> Card("JARVIS didn't open", onClose, buttons = {
+            TextButton(onClick = onClose) { Text("Close") }
+            TextButton(onClick = onChange) { Text("Change address") }
+            TextButton(onClick = onRetry) { Text("Try again") }
+        }) { Text(step.message) }
+    }
+}
+
+/** The one card this window shows. The window is see-through already, so a tap beside the card closes it, as a pop-up would. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Card(title: String, onClose: () -> Unit, buttons: @Composable () -> Unit, content: @Composable () -> Unit) {
+    val quiet = remember { MutableInteractionSource() }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)).clickable(quiet, indication = null, onClickLabel = "Close", onClick = onClose)
+            .safeDrawingPadding().padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge)
+                content()
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { buttons() }
+            }
+        }
     }
 }

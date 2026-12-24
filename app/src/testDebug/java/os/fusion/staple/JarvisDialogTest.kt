@@ -3,9 +3,9 @@ package os.fusion.staple
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -43,7 +43,7 @@ class JarvisDialogTest {
         rule.onNode(hasSetTextAction()).performTextInput("jarvis.example:8443/chat")
         settle()
         rule.onNodeWithText("Save and open").assertIsEnabled()
-        rule.onNode(isDialog()).captureRoboImage("build/outputs/screenshots/40_jarvis_address.png")
+        rule.onRoot().captureRoboImage("build/outputs/screenshots/40_jarvis_address.png")
         rule.onNodeWithText("Save and open").performClick()
         assertEquals(listOf("save https://jarvis.example:8443"), did)
     }
@@ -51,7 +51,7 @@ class JarvisDialogTest {
     @Test fun aProblemIsPlainAndCanBeTriedAgain() {
         show(JarvisStep.Problem("Can't reach JARVIS. Is Tailscale on?"))
         rule.onNodeWithText("Can't reach JARVIS. Is Tailscale on?").assertExists()
-        rule.onNode(isDialog()).captureRoboImage("build/outputs/screenshots/41_jarvis_problem.png")
+        rule.onRoot().captureRoboImage("build/outputs/screenshots/41_jarvis_problem.png")
         for (b in listOf("Try again", "Change address", "Close")) rule.onNodeWithText(b).performClick()
         assertEquals(listOf("retry", "change", "close"), did)
     }
