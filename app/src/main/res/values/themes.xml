@@ -3,4 +3,9 @@
     <style name="Theme.Staple" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#F5F7FA</item>
     </style>
+    <!-- staple#404: only the small window shows, over whatever was there. -->
+    <style name="Theme.Staple.Window" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
 </resources>
