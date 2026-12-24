@@ -64,6 +64,7 @@ class MainActivity : FragmentActivity() {
     private var problem by mutableStateOf<String?>(null)
     private var busyId by mutableStateOf<String?>(null)
     private var failedDecision by mutableStateOf<FailedDecision?>(null)
+    private var answerProblem by mutableStateOf<AnswerProblem?>(null)
     /** Both keys' short fingerprints, read once off the main thread (reading a Keystore key can be slow). */
     private var fingerprints by mutableStateOf("…" to "…")
     private val snackbar = SnackbarHostState()
@@ -171,6 +172,8 @@ class MainActivity : FragmentActivity() {
             if (failedDecision != null && fresh.needsYou.none { it.id == failedDecision!!.item.id }) {
                 failedDecision = null
             }
+            // An answer the phone never heard back about, whose question has now left the list, did arrive.
+            answerProblem?.let { p -> if (!p.settled && fresh.questions.none { it.id == p.questionId }) answerProblem = null }
             withContext(Dispatchers.IO) { feedCache.save(fresh, now) }
             WidgetRefresh.show(this, snapshotOf(fresh, now))
             withContext(Dispatchers.IO) { NeedsYouNotifier.markSeen(this@MainActivity, fresh) }
@@ -199,9 +202,8 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    /** His fingerprint unlocks the decide key for one signature; then the signed call, the result and a fresh feed. */
-    private suspend fun decide(item: NeedsYou, approve: Boolean) {
-        val verb = if (approve) "Approve" else "Reject"
+    /** His fingerprint unlocks the decide key for one signature. Null if he cancels, or after saying why it can't. */
+    private suspend fun unlock(title: String): Signature? {
         val locked = try { withContext(Dispatchers.IO) { decideKey.signatureForFingerprint() } } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -212,9 +214,57 @@ class MainActivity : FragmentActivity() {
                 else -> "The fingerprint key can't be used: ${e.message ?: e.javaClass.simpleName}. Pair this phone again."
             }
             if (snackbar.showSnackbar(why, actionLabel = "Start over") == SnackbarResult.ActionPerformed) confirmStartOver = true
-            return
+            return null
         }
-        val unlocked = fingerprint("$verb: ${item.title}", locked) ?: return
+        return fingerprint(title, locked)
+    }
+
+    /** The board has taken this phone's approval away: forget the list and wait for a new yes. */
+    private fun waitForApproval() {
+        failedDecision = null
+        answerProblem = null
+        feedCache.clear()
+        feed = null
+        feedUpdatedAtMs = null
+        showingCached = false
+        prefs.approved = false
+        stage = Stage.Waiting
+        problem = null
+    }
+
+    /** staple#409: one answer, signed after his fingerprint. The list is read again either way, so he sees what is true now. */
+    private suspend fun answer(item: Question, answer: Answer) {
+        val title = when (answer) {
+            is Answer.Pick -> "Answer: ${answer.choice.label}"
+            is Answer.Words -> "Answer in your own words"
+        }
+        val unlocked = unlock(title) ?: return
+        busyId = item.id
+        answerProblem = null
+        val saved = try {
+            withContext(Dispatchers.IO) {
+                api().answer(prefs.deviceId!!, item, answer) { data -> unlocked.update(data); unlocked.sign() }
+            }
+            refresh(fromPull = false)
+            true
+        } catch (e: NotApprovedException) {
+            waitForApproval()
+            false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val why = answerProblemFor(item, e)
+            if (why.settled) refresh(fromPull = false)
+            answerProblem = why
+            false
+        } finally { busyId = null }
+        if (saved) snackbar.showSnackbar("Answer saved: ${item.question}")
+    }
+
+    /** The signed call, the result and a fresh feed. */
+    private suspend fun decide(item: NeedsYou, approve: Boolean) {
+        val verb = if (approve) "Approve" else "Reject"
+        val unlocked = unlock("$verb: ${item.title}") ?: return
         busyId = item.id
         try {
             withContext(Dispatchers.IO) {
@@ -224,14 +274,7 @@ class MainActivity : FragmentActivity() {
             snackbar.showSnackbar(if (approve) "Approved: ${item.title}" else "Rejected: ${item.title}")
             refresh(fromPull = false)
         } catch (e: NotApprovedException) {
-            failedDecision = null
-            feedCache.clear()
-            feed = null
-            feedUpdatedAtMs = null
-            showingCached = false
-            prefs.approved = false
-            stage = Stage.Waiting
-            problem = null
+            waitForApproval()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -277,6 +320,7 @@ class MainActivity : FragmentActivity() {
         showingCached = false
         problem = null
         failedDecision = null
+        answerProblem = null
         busyId = null
         stage = Stage.Setup
         WidgetRefresh.show(this, WidgetSnapshot(WidgetStatus.NotPaired))
@@ -369,6 +413,9 @@ class MainActivity : FragmentActivity() {
                     onRefresh = { scope.launch { refresh(fromPull = true) } },
                     onDecide = { item, approve -> scope.launch { decide(item, approve) } },
                     onDismissFailedDecision = { failedDecision = null },
+                    answerProblem = answerProblem,
+                    onAnswer = { item, given -> scope.launch { answer(item, given) } },
+                    onDismissAnswerProblem = { answerProblem = null },
                 )
             }
         }

@@ -47,10 +47,32 @@ object FeedCodec {
                     .put("url", item.url ?: JSONObject.NULL),
             )
         }
+        val questions = JSONArray()
+        for (q in feed.questions) {
+            val choices = JSONArray()
+            for (c in q.choices) choices.put(JSONObject().put("id", c.id).put("label", c.label).put("detail", c.detail).put("pick", c.pick))
+            questions.put(
+                JSONObject()
+                    .put("id", q.id)
+                    .put("card", q.card)
+                    .put("cardTitle", q.cardTitle)
+                    .put("askedBy", q.askedBy ?: JSONObject.NULL)
+                    .put("question", q.question)
+                    .put("because", q.because)
+                    .put("choices", choices)
+                    .put("ownWords", q.ownWords)
+                    .put("canAnswer", q.canAnswer)
+                    .put("neededBy", q.neededBy ?: JSONObject.NULL)
+                    .put("askedAt", q.askedAt)
+                    .put("wording", q.wording)
+                    .put("url", q.url ?: JSONObject.NULL),
+            )
+        }
         return JSONObject()
             .put("savedAtMs", savedAtMs)
             .put("needsYou", needsYou)
             .put("info", info)
+            .put("questions", questions)
             .toString()
     }
 

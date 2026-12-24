@@ -21,8 +21,8 @@ data class WidgetText(val headline: String, val line: String, val footer: String
 /** A fresh feed, as the widget remembers it: how many need him, and the newest one's title. */
 fun snapshotOf(feed: Feed, now: Long): WidgetSnapshot {
     // ISO-8601 UTC times from the server sort as text; the server's order is the fallback.
-    val newest = feed.needsYou.maxByOrNull { it.createdAt } ?: feed.needsYou.firstOrNull()
-    return WidgetSnapshot(WidgetStatus.Ok, feed.needsYou.size, newest?.title, now)
+    val newest = feed.waiting.maxByOrNull { it.at } ?: feed.waiting.firstOrNull()
+    return WidgetSnapshot(WidgetStatus.Ok, feed.waiting.size, newest?.title, now)
 }
 
 /**
