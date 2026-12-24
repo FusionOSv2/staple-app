@@ -496,6 +496,9 @@ internal fun HomeScreen(
     onDecide: (NeedsYou, Boolean) -> Unit,
     onDismissFailedDecision: () -> Unit,
     now: Instant = Instant.now(),
+    answerProblem: AnswerProblem? = null,
+    onAnswer: (Question, Answer) -> Unit = { _, _ -> },
+    onDismissAnswerProblem: () -> Unit = {},
 ) {
     val context = LocalContext.current
     // Only web links: a feed item can't make the phone open some other app's intent or a local file.
@@ -504,7 +507,7 @@ internal fun HomeScreen(
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
         }
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().imePadding()) {
         if (loading && showingCached) {
             LinearProgressIndicator(
                 modifier = Modifier.fillMaxWidth(),
@@ -549,6 +552,11 @@ internal fun HomeScreen(
                         )
                     }
                 }
+                if (answerProblem != null && feed.questions.none { it.id == answerProblem.questionId }) {
+                    item(key = "answer-problem-banner") {
+                        AnswerProblemBox(answerProblem, about = answerProblem.question, onDismiss = onDismissAnswerProblem)
+                    }
+                }
                 if (updatedAtLabel != null || (loading && showingCached)) {
                     item(key = "freshness") {
                         FlowRow(
@@ -580,11 +588,22 @@ internal fun HomeScreen(
                 item(key = "needs-you-header") {
                     SectionHeader(
                         title = "Needs you",
-                        count = feed.needsYou.size,
-                        accent = feed.needsYou.isNotEmpty(),
+                        count = feed.waiting.size,
+                        accent = feed.waiting.isNotEmpty(),
                     )
                 }
-                if (feed.needsYou.isEmpty()) {
+                items(feed.questions, key = { "q-" + it.id }) { item ->
+                    QuestionCard(
+                        item = item,
+                        busy = busyId == item.id,
+                        problem = answerProblem?.takeIf { it.questionId == item.id },
+                        open = open,
+                        onAnswer = onAnswer,
+                        onDismissProblem = onDismissAnswerProblem,
+                        now = now,
+                    )
+                }
+                if (feed.waiting.isEmpty()) {
                     item(key = "all-clear") {
                         AllClearCard(updatedAtLabel = updatedAtLabel)
                     }
@@ -982,7 +1001,7 @@ private fun infoStatusColors(status: String): Pair<Color, Color> {
 }
 
 @Composable
-private fun StatusPill(
+internal fun StatusPill(
     text: String,
     containerColor: Color,
     contentColor: Color,

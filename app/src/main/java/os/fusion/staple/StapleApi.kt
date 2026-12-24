@@ -43,6 +43,17 @@ class StapleApi(
         if (!o.optBoolean("ok", false)) throw ApiException(200, o.optString("error", "The server didn't accept the decision"))
     }
 
+    /** staple#409: signed like a decision. The wording shows the server exactly what he was looking at when he answered. */
+    fun answer(deviceId: String, question: Question, answer: Answer, signDecide: (ByteArray) -> ByteArray) {
+        val body = JSONObject().put("id", question.id).put("wording", question.wording)
+        when (answer) {
+            is Answer.Pick -> body.put("choice", answer.choice.id)
+            is Answer.Words -> body.put("words", answer.text)
+        }
+        val o = JSONObject(call("POST", "/api/phone/answer", body.toString(), deviceId, signDecide))
+        if (!o.optBoolean("ok", false)) throw ApiException(200, o.optString("error", "The server didn't accept the answer"))
+    }
+
     private fun call(method: String, path: String, body: String?, deviceId: String?, sign: (ByteArray) -> ByteArray = signer::sign): String {
         val url = URL(base + path)
         val bytes = body?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)

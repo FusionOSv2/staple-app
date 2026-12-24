@@ -79,7 +79,7 @@ object NeedsYouNotifier {
         synchronized(lock) {
             val store = NotificationStore(context)
             val seen = store.loadSeen()
-            val updated = mergeSeenIds(seen, feed.needsYou.map { it.id })
+            val updated = mergeSeenIds(seen, feed.waiting.map { it.id })
             if (updated != seen) store.saveSeen(updated)
         }
         cancel(context)

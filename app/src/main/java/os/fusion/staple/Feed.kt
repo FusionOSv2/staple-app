@@ -26,7 +26,15 @@ data class Info(
     val url: String?,
 )
 
-data class Feed(val needsYou: List<NeedsYou>, val info: List<Info>)
+/** One thing waiting for Warwick, as the widget and the notice need it: a question's own words stay inside the app. */
+data class Waiting(val id: String, val title: String, val at: String)
+
+data class Feed(val needsYou: List<NeedsYou>, val info: List<Info>, val questions: List<Question> = emptyList()) {
+    /** Everything that needs him, questions first, in the server's order (soonest deadline, then longest waiting). */
+    val waiting: List<Waiting> get() =
+        questions.map { Waiting(it.id, "A question from ${it.askedBy ?: "an agent"}", it.askedAt) } +
+            needsYou.map { Waiting(it.id, it.title, it.createdAt) }
+}
 
 /** Reads GET /api/phone/feed. An item without an id or a title is skipped; order is kept as the server sent it. */
 object FeedParser {
@@ -39,8 +47,50 @@ object FeedParser {
             info = items(root.optJSONArray("info")) { o ->
                 Info(o.str("id")!!, o.str("kind") ?: "build", o.str("title")!!, o.str("status") ?: "", o.str("at") ?: "", o.str("url"))
             },
+            questions = questions(root.optJSONArray("questions")),
         )
     }
+
+    /**
+     * staple#409. An older server sends none. Nothing the server lists is ever dropped: a question this app can't show whole
+     * keeps its place in the list and is answered on the board.
+     */
+    private fun questions(array: JSONArray?): List<Question> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).map { i -> question(array.optJSONObject(i) ?: JSONObject(), i) }.distinctBy { it.id }
+    }
+
+    private fun question(o: JSONObject, index: Int): Question {
+        val sent = o.optJSONArray("choices")
+        val choices = objects(sent).mapNotNull { c ->
+            val id = c.str("id")
+            val label = c.str("label")
+            if (id == null || label == null) null else Choice(id, label, c.str("detail") ?: "", c.optBoolean("pick", false))
+        }
+        val words = o.str("question")
+        val wording = o.str("wording")
+        val ownWords = o.optBoolean("ownWords", false)
+        val whole = o.str("id") != null && words != null && wording != null &&
+            choices.size == (sent?.length() ?: 0) && choices.distinctBy { it.id }.size == choices.size && (choices.isNotEmpty() || ownWords)
+        return Question(
+            id = o.str("id") ?: "unreadable-$index",
+            card = o.str("card") ?: "",
+            cardTitle = o.str("cardTitle") ?: "",
+            askedBy = o.str("askedBy"),
+            question = words ?: "A question this app can't show",
+            because = o.str("because") ?: "",
+            choices = choices,
+            ownWords = ownWords,
+            canAnswer = whole && o.optBoolean("canAnswer", false),
+            neededBy = o.str("neededBy"),
+            askedAt = o.str("askedAt") ?: "",
+            wording = wording ?: "",
+            url = o.str("url"),
+        )
+    }
+
+    private fun objects(array: JSONArray?): List<JSONObject> =
+        if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optJSONObject(it) }
 
     private fun <T> items(array: JSONArray?, make: (JSONObject) -> T): List<T> {
         if (array == null) return emptyList()

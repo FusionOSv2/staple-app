@@ -33,11 +33,11 @@ fun decideNotification(
     maxSeenIds: Int = MAX_SEEN_IDS,
 ): NotificationDecision {
     if (!enabled || !canNotify) return NotificationDecision(null, alreadySeen)
-    val currentIds = feed.needsYou.map { it.id }
-    val newItems = feed.needsYou.filter { it.id !in alreadySeen }.distinctBy { it.id }
+    val currentIds = feed.waiting.map { it.id }
+    val newItems = feed.waiting.filter { it.id !in alreadySeen }.distinctBy { it.id }
     val updatedSeen = mergeSeenIds(alreadySeen, currentIds, maxSeenIds)
     if (newItems.isEmpty()) return NotificationDecision(null, updatedSeen)
-    val newest = newItems.maxByOrNull { it.createdAt } ?: newItems.first()
+    val newest = newItems.maxByOrNull { it.at } ?: newItems.first()
     val count = newItems.size
     val title = if (count == 1) "1 thing needs you" else "$count things need you"
     return NotificationDecision(
