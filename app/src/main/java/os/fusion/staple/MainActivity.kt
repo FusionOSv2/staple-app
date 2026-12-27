@@ -282,7 +282,14 @@ class MainActivity : FragmentActivity() {
             if (linked && !why.settled) questionLink = questionLink?.copy(unsure = true)
             if (why.settled || questionLink?.id == item.id) refresh(fromPull = false)
             // The fresh list has said it's gone, and what that may mean. "Send it again" would be wrong now.
-            if (why.settled || !linked || questionLink != null) answerProblem = why
+            if (why.settled || !linked || questionLink != null) {
+                answerProblem = why
+                if (!why.settled && feed?.questions?.none { it.id == item.id } == true) {
+                    val message = "Your answer may not have arrived. Try refreshing the list."
+                    answerProblem = why.copy(message = message)
+                    lifecycleScope.launch { snackbar.showSnackbar(message) }
+                }
+            }
             false
         } finally { busyId = null }
         if (saved) snackbar.showSnackbar("Answer saved: ${item.question}")

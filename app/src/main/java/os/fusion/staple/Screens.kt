@@ -1,6 +1,5 @@
 package os.fusion.staple
 
-import androidx.compose.ui.platform.LocalConfiguration
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -60,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -542,8 +542,12 @@ internal fun HomeScreen(
             }
             Box(
                 Modifier
+                    .layout { measurable, constraints ->
+                        val cap = (constraints.maxHeight * 0.4f).toInt()
+                        val banner = measurable.measure(constraints.copy(maxHeight = cap))
+                        layout(banner.width, banner.height) { banner.placeRelative(0, 0) }
+                    }
                     .padding(start = 16.dp, top = 16.dp, end = 16.dp)
-                    .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.4f).dp)
                     .verticalScroll(rememberScrollState()),
             ) {
                 ErrorCard(
