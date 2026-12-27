@@ -523,6 +523,10 @@ internal fun HomeScreen(
             listState.scrollToItem(above + linked)
         }
     }
+    // The list holds its place when a row is added above it, which would hide this one from someone at the top.
+    LaunchedEffect(problem != null) {
+        if (problem != null && linked < 0 && listState.firstVisibleItemIndex <= 1) listState.scrollToItem(0)
+    }
     Column(Modifier.fillMaxSize().imePadding()) {
         if (loading && showingCached) {
             LinearProgressIndicator(

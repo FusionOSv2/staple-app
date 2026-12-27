@@ -7,6 +7,7 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
@@ -45,6 +46,8 @@ class QuestionLinkScreenTest {
     private var problem by mutableStateOf<String?>(null)
 
     private fun settle() {
+        // Tells the screen what the test has just changed. Without it, that depends on which test ran before.
+        Snapshot.sendApplyNotifications()
         shadowOf(Looper.getMainLooper()).idle()
         rule.mainClock.advanceTimeBy(600L)
     }
@@ -85,6 +88,14 @@ class QuestionLinkScreenTest {
         link = QuestionLink("q-6", 1)
         show()
         atTheTop(6)
+    }
+
+    @Test fun aListThatCantBeReadIsSaidWhereItCanBeSeen() {
+        show()
+        problem = "Can't reach Staple. Is Tailscale on?"
+        settle()
+        settle()
+        rule.onNodeWithText("Can't reach Staple").assertIsDisplayed()
     }
 
     @Test fun itWaitsForTheQuestionToArrive() {
