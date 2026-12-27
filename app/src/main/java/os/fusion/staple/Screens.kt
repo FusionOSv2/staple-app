@@ -559,7 +559,7 @@ internal fun HomeScreen(
                         )
                     }
                 }
-                if (showFailedDecision && failedDecision != null) {
+                if (showFailedDecision) {
                     item(key = "failed-decision-banner") {
                         FailedDecisionBox(
                             failed = failedDecision,
@@ -569,7 +569,7 @@ internal fun HomeScreen(
                         )
                     }
                 }
-                if (showAnswerProblem && answerProblem != null) {
+                if (showAnswerProblem) {
                     item(key = "answer-problem-banner") {
                         AnswerProblemBox(answerProblem, about = answerProblem.question, onDismiss = onDismissAnswerProblem)
                     }

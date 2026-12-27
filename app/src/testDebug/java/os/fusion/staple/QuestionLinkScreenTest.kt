@@ -8,9 +8,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -59,13 +62,19 @@ class QuestionLinkScreenTest {
         settle()
     }
 
+    /** Its own card is the first on the screen, not one near it. The one before may leave a sliver in the margin. */
+    private fun atTheTop(n: Int) {
+        val at = rule.onNodeWithText("Made-up question number $n?").assertIsDisplayed().getUnclippedBoundsInRoot().top
+        assertTrue("question $n is at $at", at < 100.dp)
+        rule.onNodeWithText("Made-up question number ${n - 1}?").assertIsNotDisplayed()
+    }
+
     @Test fun itOpensAtTheQuestionWithNothingChosen() {
         show()
         rule.onNodeWithText("Made-up question number 6?").assertDoesNotExist()
         link = QuestionLink("q-6", 1)
         settle()
-        rule.onNodeWithText("Made-up question number 6?").assertIsDisplayed()
-        rule.onNodeWithText("Made-up question number 5?").assertDoesNotExist()   // its own card is at the top, not one near it
+        atTheTop(6)
         rule.onNodeWithText("Yes to 6", substring = true).assertIsNotSelected()
         rule.onNodeWithText("No to 6", substring = true).assertIsNotSelected()
         assertTrue(sent.isEmpty())
@@ -75,8 +84,7 @@ class QuestionLinkScreenTest {
         problem = "Something went wrong."
         link = QuestionLink("q-6", 1)
         show()
-        rule.onNodeWithText("Made-up question number 6?").assertIsDisplayed()
-        rule.onNodeWithText("Made-up question number 5?").assertDoesNotExist()
+        atTheTop(6)
     }
 
     @Test fun itWaitsForTheQuestionToArrive() {
