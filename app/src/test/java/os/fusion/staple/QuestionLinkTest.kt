@@ -30,6 +30,21 @@ class QuestionLinkTest {
         val (kept, said) = linkAfterRefresh(QuestionLink(id, 1), feed("another", id))
         assertNull(said)
         assertEquals(QuestionLink(id, 1, found = true), kept)
+        assertEquals(null to null, linkAfterRefresh(kept!!.copy(answered = true), feed("another")))
+    }
+
+    @Test fun withdrawnWhileItsBeingReadIsSaidOnce() {
+        val open = linkAfterRefresh(QuestionLink(id, 1), feed("another", id)).first
+        val (kept, said) = linkAfterRefresh(open, feed("another"))
+        assertNull(kept)
+        assertEquals(QUESTION_GONE, said)
         assertEquals(null to null, linkAfterRefresh(kept, feed("another")))
+    }
+
+    @Test fun aListReadWhileTheAnswerIsOnItsWaySaysNothingYet() {
+        val open = QuestionLink(id, 1, found = true)
+        assertEquals(open to null, linkAfterRefresh(open, feed("another"), sending = id))
+        assertEquals("another one's answer changes nothing", null to QUESTION_GONE, linkAfterRefresh(open, feed("another"), sending = "another"))
+        assertEquals("the answer never got there", null to QUESTION_GONE, linkAfterRefresh(open, feed("another")))
     }
 }

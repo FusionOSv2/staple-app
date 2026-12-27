@@ -8,8 +8,10 @@ data class QuestionLink(
     val id: String,
     /** Which tap this was, so the same link tapped twice goes there twice. */
     val tap: Long,
-    /** A fresh list has had it. Once it has, its leaving the list is ordinary. */
+    /** A fresh list has had it. Until then it isn't shown: a saved list may still hold a question that has gone. */
     val found: Boolean = false,
+    /** Warwick's answer to it, from this phone, was saved. Only then may it leave the list without a word. */
+    val answered: Boolean = false,
 )
 
 private val QUESTION_LINK = Regex("staple-app://question/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/?")
@@ -19,10 +21,14 @@ fun questionIdFrom(link: String?): String? = link?.let { QUESTION_LINK.matchEnti
 
 const val QUESTION_GONE = "That question isn't waiting for you any more."
 
-/** After a fresh list: the link to keep, and what to say if its question isn't there. */
-fun linkAfterRefresh(link: QuestionLink?, fresh: Feed): Pair<QuestionLink?, String?> = when {
+/**
+ * After a fresh list: the link to keep, and what to say if its question isn't there. While an answer to it is on its
+ * way ([sending] is its id) nothing is said yet: the list read after the answer settles it.
+ */
+fun linkAfterRefresh(link: QuestionLink?, fresh: Feed, sending: String? = null): Pair<QuestionLink?, String?> = when {
     link == null -> null to null
     fresh.questions.any { it.id == link.id } -> link.copy(found = true) to null
-    link.found -> null to null
+    link.answered -> null to null
+    link.id == sending -> link to null
     else -> null to QUESTION_GONE
 }

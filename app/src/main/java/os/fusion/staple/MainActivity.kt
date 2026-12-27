@@ -69,6 +69,8 @@ class MainActivity : FragmentActivity() {
     private var fingerprints by mutableStateOf("…" to "…")
     private val snackbar = SnackbarHostState()
     private var questionLink by mutableStateOf<QuestionLink?>(null)
+    /** The question whose answer is on its way to Staple. */
+    private var sendingAnswerTo: String? = null
     private var confirmStartOver by mutableStateOf(false)
     private var notificationsEnabled by mutableStateOf(true)
     private var alertsAllowed by mutableStateOf(false)
@@ -189,7 +191,7 @@ class MainActivity : FragmentActivity() {
             }
             // An answer the phone never heard back about, whose question has now left the list, did arrive.
             answerProblem?.let { p -> if (!p.settled && fresh.questions.none { it.id == p.questionId }) answerProblem = null }
-            val (link, gone) = linkAfterRefresh(questionLink, fresh)
+            val (link, gone) = linkAfterRefresh(questionLink, fresh, sending = sendingAnswerTo)
             questionLink = link
             if (gone != null) lifecycleScope.launch { snackbar.showSnackbar(gone) }
             withContext(Dispatchers.IO) { feedCache.save(fresh, now) }
@@ -260,9 +262,13 @@ class MainActivity : FragmentActivity() {
         busyId = item.id
         answerProblem = null
         val saved = try {
-            withContext(Dispatchers.IO) {
-                api().answer(prefs.deviceId!!, item, answer) { data -> unlocked.update(data); unlocked.sign() }
-            }
+            sendingAnswerTo = item.id
+            try {
+                withContext(Dispatchers.IO) {
+                    api().answer(prefs.deviceId!!, item, answer) { data -> unlocked.update(data); unlocked.sign() }
+                }
+            } finally { sendingAnswerTo = null }
+            questionLink = questionLink?.let { if (it.id == item.id) it.copy(answered = true) else it }
             refresh(fromPull = false)
             true
         } catch (e: NotApprovedException) {
