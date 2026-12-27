@@ -13,7 +13,9 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -48,10 +50,10 @@ class QuestionLinkScreenTest {
         shadowOf(Looper.getMainLooper()).idle()
         rule.mainClock.advanceTimeBy(600L)
     }
-    private fun show() {
+    private fun show(dark: Boolean = false) {
         rule.mainClock.autoAdvance = false
         rule.setContent {
-            StapleTheme(darkTheme = false) {
+            StapleTheme(darkTheme = dark) {
                 HomeScreen(
                     feed = feed, loading = false, pullRefreshing = false, showingCached = false, updatedAtLabel = "Updated just now", problem = problem,
                     busyId = null, failedDecision = null, onRefresh = {}, onDecide = { _, _ -> }, onDismissFailedDecision = {}, now = now,
@@ -86,6 +88,14 @@ class QuestionLinkScreenTest {
         show()
         atTheTop(6)
     }
+
+    private fun picture(dark: Boolean) {
+        link = QuestionLink("q-2", 1)
+        show(dark)
+        rule.onRoot().captureRoboImage("build/outputs/screenshots/linked_question_${if (dark) "dark" else "light"}.png")
+    }
+    @Test fun pictureLight() = picture(false)
+    @Test fun pictureDark() = picture(true)
 
     @Test fun itWaitsForTheQuestionToArrive() {
         val all = feed
