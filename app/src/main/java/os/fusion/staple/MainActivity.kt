@@ -278,7 +278,7 @@ class MainActivity : FragmentActivity() {
             throw e
         } catch (e: Exception) {
             val why = answerProblemFor(item, e)
-            if (why.settled) refresh(fromPull = false)
+            if (why.settled || questionLink?.id == item.id) refresh(fromPull = false)
             answerProblem = why
             false
         } finally { busyId = null }
