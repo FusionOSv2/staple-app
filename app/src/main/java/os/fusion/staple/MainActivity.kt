@@ -68,6 +68,9 @@ class MainActivity : FragmentActivity() {
     /** Both keys' short fingerprints, read once off the main thread (reading a Keystore key can be slow). */
     private var fingerprints by mutableStateOf("…" to "…")
     private val snackbar = SnackbarHostState()
+    private var questionLink by mutableStateOf<QuestionLink?>(null)
+    /** The question whose answer is on its way to Staple. */
+    private var sendingAnswerTo: String? = null
     private var confirmStartOver by mutableStateOf(false)
     private var notificationsEnabled by mutableStateOf(true)
     private var alertsAllowed by mutableStateOf(false)
@@ -94,6 +97,8 @@ class MainActivity : FragmentActivity() {
         feed = startup.feed
         feedUpdatedAtMs = startup.updatedAtMs
         showingCached = startup.showingCached
+        // Not again when the phone is turned, or when the app comes back from the recent list.
+        if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) follow(intent)
         lifecycleScope.launch { readFingerprints() }
         // Keep the 30-minute check alive for widgets and for background notifications, also after an app update.
         WidgetRefresh.syncSchedule(this)
@@ -105,6 +110,18 @@ class MainActivity : FragmentActivity() {
             }
         }
         setContent { StapleTheme { Screen() } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        follow(intent)
+    }
+
+    /** A link to one question. Coming to the front reads the list again, and that says whether it's still there. */
+    private fun follow(intent: Intent) {
+        if (intent.action != Intent.ACTION_VIEW) return
+        questionIdFrom(intent.dataString)?.let { questionLink = QuestionLink(it, tap = System.nanoTime()) }
     }
 
     private fun api(): StapleApi = StapleApi(prefs.serverUrl!!, signer)
@@ -174,6 +191,9 @@ class MainActivity : FragmentActivity() {
             }
             // An answer the phone never heard back about, whose question has now left the list, did arrive.
             answerProblem?.let { p -> if (!p.settled && fresh.questions.none { it.id == p.questionId }) answerProblem = null }
+            val (link, gone) = linkAfterRefresh(questionLink, fresh, sending = sendingAnswerTo)
+            questionLink = link
+            if (gone != null) lifecycleScope.launch { snackbar.showSnackbar(gone) }
             withContext(Dispatchers.IO) { feedCache.save(fresh, now) }
             WidgetRefresh.show(this, snapshotOf(fresh, now))
             withContext(Dispatchers.IO) { NeedsYouNotifier.markSeen(this@MainActivity, fresh) }
@@ -242,9 +262,13 @@ class MainActivity : FragmentActivity() {
         busyId = item.id
         answerProblem = null
         val saved = try {
-            withContext(Dispatchers.IO) {
-                api().answer(prefs.deviceId!!, item, answer) { data -> unlocked.update(data); unlocked.sign() }
-            }
+            sendingAnswerTo = item.id
+            try {
+                withContext(Dispatchers.IO) {
+                    api().answer(prefs.deviceId!!, item, answer) { data -> unlocked.update(data); unlocked.sign() }
+                }
+            } finally { sendingAnswerTo = null }
+            questionLink = questionLink?.let { if (it.id == item.id) it.copy(answered = true) else it }
             refresh(fromPull = false)
             true
         } catch (e: NotApprovedException) {
@@ -254,8 +278,18 @@ class MainActivity : FragmentActivity() {
             throw e
         } catch (e: Exception) {
             val why = answerProblemFor(item, e)
-            if (why.settled) refresh(fromPull = false)
-            answerProblem = why
+            val linked = questionLink?.id == item.id
+            if (linked && !why.settled) questionLink = questionLink?.copy(unsure = true)
+            if (why.settled || questionLink?.id == item.id) refresh(fromPull = false)
+            // The fresh list has said it's gone, and what that may mean. "Send it again" would be wrong now.
+            if (why.settled || !linked || questionLink != null) {
+                answerProblem = why
+                if (!why.settled && feed?.questions?.none { it.id == item.id } == true) {
+                    val message = "Your answer may not have arrived. Try refreshing the list."
+                    answerProblem = why.copy(message = message)
+                    lifecycleScope.launch { snackbar.showSnackbar(message) }
+                }
+            }
             false
         } finally { busyId = null }
         if (saved) snackbar.showSnackbar("Answer saved: ${item.question}")
@@ -417,6 +451,7 @@ class MainActivity : FragmentActivity() {
                     answerProblem = answerProblem,
                     onAnswer = { item, given -> scope.launch { answer(item, given) } },
                     onDismissAnswerProblem = { answerProblem = null },
+                    questionLink = questionLink?.takeIf { it.found },
                 )
             }
         }

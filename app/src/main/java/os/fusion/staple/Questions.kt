@@ -99,6 +99,8 @@ internal fun QuestionCard(
     onAnswer: (Question, Answer) -> Unit,
     onDismissProblem: () -> Unit,
     now: Instant,
+    /** Opened by a link to this one, so it's outlined. Nothing in it is chosen. */
+    linked: Boolean = false,
 ) {
     // A choice belongs to the wording it was made on; his own words are kept even if the question changes.
     var chosen by rememberSaveable(item.id, item.wording) { mutableStateOf<String?>(null) }
@@ -115,8 +117,12 @@ internal fun QuestionCard(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(
-            width = if (problem != null) 1.5.dp else 1.dp,
-            color = if (problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant,
+            width = if (problem != null || linked) 1.5.dp else 1.dp,
+            color = when {
+                problem != null -> MaterialTheme.colorScheme.error
+                linked -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.outlineVariant
+            },
         ),
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

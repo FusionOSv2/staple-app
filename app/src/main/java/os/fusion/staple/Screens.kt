@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -50,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -499,12 +502,26 @@ internal fun HomeScreen(
     answerProblem: AnswerProblem? = null,
     onAnswer: (Question, Answer) -> Unit = { _, _ -> },
     onDismissAnswerProblem: () -> Unit = {},
+    questionLink: QuestionLink? = null,
 ) {
     val context = LocalContext.current
     // Only web links: a feed item can't make the phone open some other app's intent or a local file.
     val open: (String?) -> Unit = { url ->
         openableLink(url)?.let {
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
+        }
+    }
+    val showFailedDecision = failedDecision != null && feed.needsYou.none { it.id == failedDecision.item.id }
+    val showAnswerProblem = answerProblem != null && feed.questions.none { it.id == answerProblem.questionId }
+    val showFreshness = updatedAtLabel != null || (loading && showingCached)
+    val listState = rememberLazyListState()
+    val linked = feed.questions.indexOfFirst { it.id == questionLink?.id }
+    // Once for each tap, as soon as the question is in the list. After that it scrolls freely.
+    LaunchedEffect(questionLink?.tap, linked >= 0) {
+        if (linked >= 0) {
+            // The rows above the first question, in the order they're drawn below. The last is the "Needs you" heading.
+            val above = listOf(showFailedDecision, showAnswerProblem, showFreshness, true).count { it }
+            listState.scrollToItem(above + linked)
         }
     }
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -515,6 +532,34 @@ internal fun HomeScreen(
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             )
         }
+        // Above the list, not in it, so it's in sight wherever he is and moves nothing he's reading or typing.
+        // It scrolls inside itself when large text would leave the list no room.
+        if (problem != null) {
+            val offlineText = if (problem == "Can't reach Staple. Is Tailscale on?") {
+                "Is Tailscale on? Showing your last saved list."
+            } else {
+                "$problem Showing your last saved list."
+            }
+            Box(
+                Modifier
+                    .layout { measurable, constraints ->
+                        val cap = (constraints.maxHeight * 0.4f).toInt()
+                        val banner = measurable.measure(constraints.copy(maxHeight = cap))
+                        layout(banner.width, banner.height) { banner.placeRelative(0, 0) }
+                    }
+                    .padding(start = 16.dp, top = 16.dp, end = 16.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                ErrorCard(
+                    title = "Can't reach Staple",
+                    message = offlineText,
+                    tips = friendlyProblemTips(problem),
+                    actionLabel = if (loading) "Trying again…" else "Try again",
+                    actionEnabled = !loading,
+                    onAction = onRefresh,
+                )
+            }
+        }
         PullToRefreshBox(
             isRefreshing = pullRefreshing,
             onRefresh = onRefresh,
@@ -522,27 +567,11 @@ internal fun HomeScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
+                state = listState,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (problem != null) {
-                    item(key = "problem-banner") {
-                        val offlineText = if (problem == "Can't reach Staple. Is Tailscale on?") {
-                            "Is Tailscale on? Showing your last saved list."
-                        } else {
-                            "$problem Showing your last saved list."
-                        }
-                        ErrorCard(
-                            title = "Can't reach Staple",
-                            message = offlineText,
-                            tips = friendlyProblemTips(problem),
-                            actionLabel = if (loading) "Trying again…" else "Try again",
-                            actionEnabled = !loading,
-                            onAction = onRefresh,
-                        )
-                    }
-                }
-                if (failedDecision != null && feed.needsYou.none { it.id == failedDecision.item.id }) {
+                if (showFailedDecision) {
                     item(key = "failed-decision-banner") {
                         FailedDecisionBox(
                             failed = failedDecision,
@@ -552,12 +581,12 @@ internal fun HomeScreen(
                         )
                     }
                 }
-                if (answerProblem != null && feed.questions.none { it.id == answerProblem.questionId }) {
+                if (showAnswerProblem) {
                     item(key = "answer-problem-banner") {
                         AnswerProblemBox(answerProblem, about = answerProblem.question, onDismiss = onDismissAnswerProblem)
                     }
                 }
-                if (updatedAtLabel != null || (loading && showingCached)) {
+                if (showFreshness) {
                     item(key = "freshness") {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -601,6 +630,7 @@ internal fun HomeScreen(
                         onAnswer = onAnswer,
                         onDismissProblem = onDismissAnswerProblem,
                         now = now,
+                        linked = item.id == questionLink?.id,
                     )
                 }
                 if (feed.waiting.isEmpty()) {
