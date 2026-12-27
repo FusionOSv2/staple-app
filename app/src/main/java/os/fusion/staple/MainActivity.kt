@@ -435,7 +435,7 @@ class MainActivity : FragmentActivity() {
                     answerProblem = answerProblem,
                     onAnswer = { item, given -> scope.launch { answer(item, given) } },
                     onDismissAnswerProblem = { answerProblem = null },
-                    questionLink = questionLink,
+                    questionLink = questionLink?.takeIf { it.found },
                 )
             }
         }
