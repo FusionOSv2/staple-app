@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -50,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -499,12 +501,26 @@ internal fun HomeScreen(
     answerProblem: AnswerProblem? = null,
     onAnswer: (Question, Answer) -> Unit = { _, _ -> },
     onDismissAnswerProblem: () -> Unit = {},
+    questionLink: QuestionLink? = null,
 ) {
     val context = LocalContext.current
     // Only web links: a feed item can't make the phone open some other app's intent or a local file.
     val open: (String?) -> Unit = { url ->
         openableLink(url)?.let {
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
+        }
+    }
+    val showFailedDecision = failedDecision != null && feed.needsYou.none { it.id == failedDecision.item.id }
+    val showAnswerProblem = answerProblem != null && feed.questions.none { it.id == answerProblem.questionId }
+    val showFreshness = updatedAtLabel != null || (loading && showingCached)
+    val listState = rememberLazyListState()
+    val linked = feed.questions.indexOfFirst { it.id == questionLink?.id }
+    // Once for each tap, as soon as the question is in the list. After that it scrolls freely.
+    LaunchedEffect(questionLink?.tap, linked >= 0) {
+        if (linked >= 0) {
+            // The rows above the first question, in the order they're drawn below. The last is the "Needs you" heading.
+            val above = listOf(problem != null, showFailedDecision, showAnswerProblem, showFreshness, true).count { it }
+            listState.scrollToItem(above + linked)
         }
     }
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -522,6 +538,7 @@ internal fun HomeScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
+                state = listState,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -542,7 +559,7 @@ internal fun HomeScreen(
                         )
                     }
                 }
-                if (failedDecision != null && feed.needsYou.none { it.id == failedDecision.item.id }) {
+                if (showFailedDecision && failedDecision != null) {
                     item(key = "failed-decision-banner") {
                         FailedDecisionBox(
                             failed = failedDecision,
@@ -552,12 +569,12 @@ internal fun HomeScreen(
                         )
                     }
                 }
-                if (answerProblem != null && feed.questions.none { it.id == answerProblem.questionId }) {
+                if (showAnswerProblem && answerProblem != null) {
                     item(key = "answer-problem-banner") {
                         AnswerProblemBox(answerProblem, about = answerProblem.question, onDismiss = onDismissAnswerProblem)
                     }
                 }
-                if (updatedAtLabel != null || (loading && showingCached)) {
+                if (showFreshness) {
                     item(key = "freshness") {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -601,6 +618,7 @@ internal fun HomeScreen(
                         onAnswer = onAnswer,
                         onDismissProblem = onDismissAnswerProblem,
                         now = now,
+                        linked = item.id == questionLink?.id,
                     )
                 }
                 if (feed.waiting.isEmpty()) {
