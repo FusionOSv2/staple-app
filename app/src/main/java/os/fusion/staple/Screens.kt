@@ -1,5 +1,6 @@
 package os.fusion.staple
 
+import androidx.compose.ui.platform.LocalConfiguration
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -519,13 +520,9 @@ internal fun HomeScreen(
     LaunchedEffect(questionLink?.tap, linked >= 0) {
         if (linked >= 0) {
             // The rows above the first question, in the order they're drawn below. The last is the "Needs you" heading.
-            val above = listOf(problem != null, showFailedDecision, showAnswerProblem, showFreshness, true).count { it }
+            val above = listOf(showFailedDecision, showAnswerProblem, showFreshness, true).count { it }
             listState.scrollToItem(above + linked)
         }
-    }
-    // The list holds its place when a row is added above it, which would hide this one from someone at the top.
-    LaunchedEffect(problem != null) {
-        if (problem != null && linked < 0 && listState.firstVisibleItemIndex <= 1) listState.scrollToItem(0)
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         if (loading && showingCached) {
@@ -534,6 +531,30 @@ internal fun HomeScreen(
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             )
+        }
+        // Above the list, not in it, so it's in sight wherever he is and moves nothing he's reading or typing.
+        // It scrolls inside itself when large text would leave the list no room.
+        if (problem != null) {
+            val offlineText = if (problem == "Can't reach Staple. Is Tailscale on?") {
+                "Is Tailscale on? Showing your last saved list."
+            } else {
+                "$problem Showing your last saved list."
+            }
+            Box(
+                Modifier
+                    .padding(start = 16.dp, top = 16.dp, end = 16.dp)
+                    .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.4f).dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                ErrorCard(
+                    title = "Can't reach Staple",
+                    message = offlineText,
+                    tips = friendlyProblemTips(problem),
+                    actionLabel = if (loading) "Trying again…" else "Try again",
+                    actionEnabled = !loading,
+                    onAction = onRefresh,
+                )
+            }
         }
         PullToRefreshBox(
             isRefreshing = pullRefreshing,
@@ -546,23 +567,6 @@ internal fun HomeScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (problem != null) {
-                    item(key = "problem-banner") {
-                        val offlineText = if (problem == "Can't reach Staple. Is Tailscale on?") {
-                            "Is Tailscale on? Showing your last saved list."
-                        } else {
-                            "$problem Showing your last saved list."
-                        }
-                        ErrorCard(
-                            title = "Can't reach Staple",
-                            message = offlineText,
-                            tips = friendlyProblemTips(problem),
-                            actionLabel = if (loading) "Trying again…" else "Try again",
-                            actionEnabled = !loading,
-                            onAction = onRefresh,
-                        )
-                    }
-                }
                 if (showFailedDecision) {
                     item(key = "failed-decision-banner") {
                         FailedDecisionBox(

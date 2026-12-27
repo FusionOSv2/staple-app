@@ -11,10 +11,14 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -44,6 +48,7 @@ class QuestionLinkScreenTest {
     private var feed by mutableStateOf(Feed(emptyList(), emptyList(), (1..8).map { question(it) }))
     private var link by mutableStateOf<QuestionLink?>(null)
     private var problem by mutableStateOf<String?>(null)
+    private var answerProblem by mutableStateOf<AnswerProblem?>(null)
 
     private fun settle() {
         // Tells the screen what the test has just changed. Without it, that depends on which test ran before.
@@ -58,7 +63,7 @@ class QuestionLinkScreenTest {
                 HomeScreen(
                     feed = feed, loading = false, pullRefreshing = false, showingCached = false, updatedAtLabel = "Updated just now", problem = problem,
                     busyId = null, failedDecision = null, onRefresh = {}, onDecide = { _, _ -> }, onDismissFailedDecision = {}, now = now,
-                    onAnswer = { _, a -> sent += a }, questionLink = link,
+                    onAnswer = { _, a -> sent += a }, questionLink = link, answerProblem = answerProblem,
                 )
             }
         }
@@ -84,18 +89,47 @@ class QuestionLinkScreenTest {
     }
 
     @Test fun aRowAboveTheListDoesntPutItOut() {
-        problem = "Something went wrong."
+        answerProblem = AnswerProblem("gone", "An older question?", "This question is no longer there, so nothing was saved.", settled = true)
         link = QuestionLink("q-6", 1)
         show()
         atTheTop(6)
     }
 
-    @Test fun aListThatCantBeReadIsSaidWhereItCanBeSeen() {
+    @Test fun aListThatCantBeReadIsSaidWhereverHeIs() {
+        link = QuestionLink("q-6", 1, found = true)
+        show()
+        atTheTop(6)
+        rule.onNodeWithText("Yes to 6", substring = true).performClick()
+        settle()
+        problem = "Can't reach Staple. Is Tailscale on?"
+        settle()
+        rule.onNodeWithText("Can't reach Staple").assertIsDisplayed()
+        // The question stays just under it, with his choice kept.
+        rule.onNodeWithText("Made-up question number 6?").assertIsDisplayed()
+        rule.onNodeWithText("Made-up question number 5?").assertIsNotDisplayed()
+        rule.onNodeWithText("Yes to 6", substring = true).assertIsSelected()
+        rule.onRoot().captureRoboImage("build/outputs/screenshots/56_cant_reach_with_linked_question.png")
+        problem = null
+        settle()
+        atTheTop(6)
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun aListThatCantBeReadIsSaidAtTheTopToo() {
         show()
         problem = "Can't reach Staple. Is Tailscale on?"
         settle()
-        settle()
         rule.onNodeWithText("Can't reach Staple").assertIsDisplayed()
+        rule.onNodeWithText("Made-up question number 1?").assertIsDisplayed()
+    }
+
+    @Test @Config(fontScale = 2f) fun withVeryLargeTextTheListStillHasRoom() {
+        problem = "Can't reach Staple. Is Tailscale on?"
+        link = QuestionLink("q-6", 1, found = true)
+        show()
+        rule.onNodeWithText("Can't reach Staple").assertIsDisplayed()
+        rule.onNodeWithText("Made-up question number 6?").assertIsDisplayed()
+        rule.onRoot().captureRoboImage("build/outputs/screenshots/57_cant_reach_very_large_text.png")
     }
 
     @Test fun itWaitsForTheQuestionToArrive() {

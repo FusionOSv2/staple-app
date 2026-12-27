@@ -12,6 +12,8 @@ data class QuestionLink(
     val found: Boolean = false,
     /** Warwick's answer to it, from this phone, was saved. Only then may it leave the list without a word. */
     val answered: Boolean = false,
+    /** An answer was sent from this phone and no reply came back, so nobody here knows whether it was saved. */
+    val unsure: Boolean = false,
 )
 
 private val QUESTION_LINK = Regex("staple-app://question/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/?")
@@ -20,6 +22,7 @@ private val QUESTION_LINK = Regex("staple-app://question/([0-9a-f]{8}(?:-[0-9a-f
 fun questionIdFrom(link: String?): String? = link?.let { QUESTION_LINK.matchEntire(it.trim())?.groupValues?.get(1) }
 
 const val QUESTION_GONE = "That question isn't waiting for you any more."
+const val QUESTION_GONE_UNSURE = "That question isn't waiting any more. Your answer may be the one that was saved."
 
 /**
  * After a fresh list: the link to keep, and what to say if its question isn't there. While an answer to it is on its
@@ -30,5 +33,5 @@ fun linkAfterRefresh(link: QuestionLink?, fresh: Feed, sending: String? = null):
     fresh.questions.any { it.id == link.id } -> link.copy(found = true) to null
     link.answered -> null to null
     link.id == sending -> link to null
-    else -> null to QUESTION_GONE
+    else -> null to if (link.unsure) QUESTION_GONE_UNSURE else QUESTION_GONE
 }

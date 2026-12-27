@@ -278,8 +278,11 @@ class MainActivity : FragmentActivity() {
             throw e
         } catch (e: Exception) {
             val why = answerProblemFor(item, e)
+            val linked = questionLink?.id == item.id
+            if (linked && !why.settled) questionLink = questionLink?.copy(unsure = true)
             if (why.settled || questionLink?.id == item.id) refresh(fromPull = false)
-            answerProblem = why
+            // The fresh list has said it's gone, and what that may mean. "Send it again" would be wrong now.
+            if (why.settled || !linked || questionLink != null) answerProblem = why
             false
         } finally { busyId = null }
         if (saved) snackbar.showSnackbar("Answer saved: ${item.question}")

@@ -45,6 +45,18 @@ class QuestionLinkTest {
         val open = QuestionLink(id, 1, found = true)
         assertEquals(open to null, linkAfterRefresh(open, feed("another"), sending = id))
         assertEquals("another one's answer changes nothing", null to QUESTION_GONE, linkAfterRefresh(open, feed("another"), sending = "another"))
-        assertEquals("the answer never got there", null to QUESTION_GONE, linkAfterRefresh(open, feed("another")))
+        assertEquals("nothing was sent", null to QUESTION_GONE, linkAfterRefresh(open, feed("another")))
+    }
+
+    @Test fun anAnswerWithNoReplyIsSaidToBePerhapsTheOneSaved() {
+        val open = QuestionLink(id, 1, found = true)
+        // The list read while the answer was on its way had already lost it. Then no reply came, and the list is read again.
+        val waiting = linkAfterRefresh(open, feed("another"), sending = id).first!!.copy(unsure = true)
+        val (kept, said) = linkAfterRefresh(waiting, feed("another"))
+        assertNull(kept)
+        assertEquals(QUESTION_GONE_UNSURE, said)
+        assertEquals(null to null, linkAfterRefresh(kept, feed("another")))
+        assertEquals("still there, so it can be sent again", waiting to null, linkAfterRefresh(waiting, feed(id)))
+        assertEquals("sent again, and saved", null to null, linkAfterRefresh(waiting.copy(answered = true), feed("another")))
     }
 }
