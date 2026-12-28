@@ -499,6 +499,7 @@ internal fun HomeScreen(
     answerProblem: AnswerProblem? = null,
     onAnswer: (Question, Answer) -> Unit = { _, _ -> },
     onDismissAnswerProblem: () -> Unit = {},
+    onPassBack: (PassBack, String?) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     // Only web links: a feed item can't make the phone open some other app's intent or a local file.
@@ -552,7 +553,7 @@ internal fun HomeScreen(
                         )
                     }
                 }
-                if (answerProblem != null && feed.questions.none { it.id == answerProblem.questionId }) {
+                if (answerProblem != null && !feed.has(answerProblem.questionId)) {
                     item(key = "answer-problem-banner") {
                         AnswerProblemBox(answerProblem, about = answerProblem.question, onDismiss = onDismissAnswerProblem)
                     }
@@ -601,6 +602,7 @@ internal fun HomeScreen(
                         onAnswer = onAnswer,
                         onDismissProblem = onDismissAnswerProblem,
                         now = now,
+                        onPassBack = onPassBack,
                     )
                 }
                 if (feed.waiting.isEmpty()) {
@@ -616,6 +618,9 @@ internal fun HomeScreen(
                             open = open,
                             onDecide = onDecide,
                             onDismissFailure = onDismissFailedDecision,
+                            problem = answerProblem?.takeIf { it.questionId == item.id },
+                            onDismissProblem = onDismissAnswerProblem,
+                            onPassBack = onPassBack,
                             now = now,
                         )
                     }
@@ -766,8 +771,13 @@ private fun NeedsYouCard(
     open: (String?) -> Unit,
     onDecide: (NeedsYou, Boolean) -> Unit,
     onDismissFailure: () -> Unit,
+    problem: AnswerProblem?,
+    onDismissProblem: () -> Unit,
+    onPassBack: (PassBack, String?) -> Unit,
     now: Instant,
 ) {
+    var passingBack by rememberPassBackOpen(item.id, item.passedBack)
+    val wrong = failed != null || problem != null
     val hasLink = openableLink(item.url) != null
     Card(
         modifier = Modifier
@@ -776,8 +786,8 @@ private fun NeedsYouCard(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(
-            width = if (failed != null) 1.5.dp else 1.dp,
-            color = if (failed != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant,
+            width = if (wrong) 1.5.dp else 1.dp,
+            color = if (wrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant,
         ),
     ) {
         Column(
@@ -814,6 +824,7 @@ private fun NeedsYouCard(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+            PassedBackBefore(item.passedBack)
             if (item.detail.isNotBlank()) {
                 Text(
                     text = item.detail,
@@ -821,6 +832,7 @@ private fun NeedsYouCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (problem != null) AnswerProblemBox(problem, about = null, onDismiss = onDismissProblem)
             if (failed != null) {
                 FailedDecisionBox(
                     failed = failed,
@@ -828,6 +840,8 @@ private fun NeedsYouCard(
                     onRetry = { onDecide(item, failed.approve) },
                     onDismiss = onDismissFailure,
                 )
+            } else if (passingBack && item.canPassBack) {
+                PassBackBox(item.toPassBack(), item.passedBack, busy, onPassBack, onCancel = { passingBack = false })
             } else if (item.decidable) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -849,6 +863,7 @@ private fun NeedsYouCard(
                     ) {
                         Text("Reject")
                     }
+                    if (item.canPassBack) PassBackButton(busy, onClick = { passingBack = true })
                 }
             } else {
                 Surface(

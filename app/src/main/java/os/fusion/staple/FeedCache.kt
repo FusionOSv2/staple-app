@@ -32,7 +32,10 @@ object FeedCodec {
                     .put("title", item.title)
                     .put("detail", item.detail)
                     .put("createdAt", item.createdAt)
-                    .put("url", item.url ?: JSONObject.NULL),
+                    .put("url", item.url ?: JSONObject.NULL)
+                    .put("wording", item.wording ?: JSONObject.NULL)
+                    .put("canPassBack", item.canPassBack)
+                    .put("passedBack", passedBack(item.passedBack)),
             )
         }
         val info = JSONArray()
@@ -65,7 +68,9 @@ object FeedCodec {
                     .put("neededBy", q.neededBy ?: JSONObject.NULL)
                     .put("askedAt", q.askedAt)
                     .put("wording", q.wording)
-                    .put("url", q.url ?: JSONObject.NULL),
+                    .put("url", q.url ?: JSONObject.NULL)
+                    .put("canPassBack", q.canPassBack)
+                    .put("passedBack", passedBack(q.passedBack)),
             )
         }
         return JSONObject()
@@ -75,6 +80,9 @@ object FeedCodec {
             .put("questions", questions)
             .toString()
     }
+
+    private fun passedBack(p: PassedBack?): Any =
+        if (p == null) JSONObject.NULL else JSONObject().put("at", p.at).put("reason", p.reason ?: JSONObject.NULL)
 
     fun decode(raw: String?): CachedFeed? {
         if (raw.isNullOrBlank()) return null
