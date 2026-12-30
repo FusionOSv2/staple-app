@@ -173,7 +173,7 @@ class MainActivity : FragmentActivity() {
                 failedDecision = null
             }
             // An answer the phone never heard back about, whose question has now left the list, did arrive.
-            answerProblem?.let { p -> if (!p.settled && fresh.questions.none { it.id == p.questionId }) answerProblem = null }
+            answerProblem?.let { p -> if (!p.settled && !fresh.has(p.questionId)) answerProblem = null }
             withContext(Dispatchers.IO) { feedCache.save(fresh, now) }
             WidgetRefresh.show(this, snapshotOf(fresh, now))
             withContext(Dispatchers.IO) { NeedsYouNotifier.markSeen(this@MainActivity, fresh) }
@@ -261,14 +261,47 @@ class MainActivity : FragmentActivity() {
         if (saved) snackbar.showSnackbar("Answer saved: ${item.question}")
     }
 
+    /** staple#504: back to the agent who asked, signed after his fingerprint. It leaves the list, the count and the widget at once. */
+    private suspend fun passBack(item: PassBack, reason: String?) {
+        val unlocked = unlock("Pass back: ${item.title}") ?: return
+        busyId = item.id
+        answerProblem = null
+        val saved = try {
+            withContext(Dispatchers.IO) {
+                api().passBack(prefs.deviceId!!, item, reason) { data -> unlocked.update(data); unlocked.sign() }
+            }
+            feed?.without(item.id)?.let { left ->
+                val now = System.currentTimeMillis()
+                feed = left
+                feedCache.save(left, feedUpdatedAtMs ?: now)
+                WidgetRefresh.show(this, snapshotOf(left, now))
+                NeedsYouNotifier.cancel(this)
+            }
+            refresh(fromPull = false)
+            true
+        } catch (e: NotApprovedException) {
+            waitForApproval()
+            false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val why = passBackProblemFor(item, e)
+            if (why.settled) refresh(fromPull = false)
+            answerProblem = why
+            false
+        } finally { busyId = null }
+        if (saved) snackbar.showSnackbar("Passed back: ${item.title}")
+    }
+
     /** The signed call, the result and a fresh feed. */
     private suspend fun decide(item: NeedsYou, approve: Boolean) {
         val verb = if (approve) "Approve" else "Reject"
         val unlocked = unlock("$verb: ${item.title}") ?: return
         busyId = item.id
+        answerProblem = null
         try {
             withContext(Dispatchers.IO) {
-                api().decide(prefs.deviceId!!, item.id, approve) { data -> unlocked.update(data); unlocked.sign() }
+                api().decide(prefs.deviceId!!, item.id, approve, wording = item.wording) { data -> unlocked.update(data); unlocked.sign() }
             }
             if (failedDecision?.item?.id == item.id) failedDecision = null
             snackbar.showSnackbar(if (approve) "Approved: ${item.title}" else "Rejected: ${item.title}")
@@ -278,7 +311,12 @@ class MainActivity : FragmentActivity() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            failedDecision = FailedDecision(item = item, approve = approve, message = friendlyProblem(e))
+            // staple#504: Staple said no because it changed or was already settled. He reads it again first, so there's no Retry.
+            if (item.wording != null && e is ApiException && e.status == 409) {
+                failedDecision = null
+                refresh(fromPull = false)
+                answerProblem = AnswerProblem(item.id, item.title, "${e.message?.trimEnd('.')}.", settled = true)
+            } else failedDecision = FailedDecision(item = item, approve = approve, message = friendlyProblem(e))
         } finally { busyId = null }
     }
 
@@ -417,6 +455,7 @@ class MainActivity : FragmentActivity() {
                     answerProblem = answerProblem,
                     onAnswer = { item, given -> scope.launch { answer(item, given) } },
                     onDismissAnswerProblem = { answerProblem = null },
+                    onPassBack = { item, reason -> scope.launch { passBack(item, reason) } },
                 )
             }
         }

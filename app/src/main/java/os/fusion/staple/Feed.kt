@@ -11,6 +11,10 @@ data class NeedsYou(
     val detail: String,
     val createdAt: String,
     val url: String?,
+    /** staple#504: stands for exactly what is shown, and goes back with his decision. An older board sends none. */
+    val wording: String? = null,
+    val canPassBack: Boolean = false,
+    val passedBack: PassedBack? = null,
 ) {
     /** Only approvals are decided in the app; a release go-live stays a typed yes on the board for now. */
     val decidable: Boolean get() = kind == "approval"
@@ -33,7 +37,13 @@ data class Feed(val needsYou: List<NeedsYou>, val info: List<Info>, val question
     /** Everything that needs him, questions first, in the server's order (soonest deadline, then longest waiting). */
     val waiting: List<Waiting> get() =
         questions.map { Waiting(it.id, "A question from ${it.askedBy ?: "an agent"}", it.askedAt) } +
-            needsYou.map { Waiting(it.id, it.title, it.createdAt) }
+            // One asked again after he passed it back keeps its id, so it needs a new one here or he'd get no notice of it.
+            needsYou.map { Waiting(if (it.passedBack == null) it.id else "${it.id}#${it.passedBack.at}", it.title, it.createdAt) }
+
+    fun has(id: String): Boolean = questions.any { it.id == id } || needsYou.any { it.id == id }
+
+    /** staple#504: one he has just passed back leaves at once, even if the list can't be read again yet. */
+    fun without(id: String): Feed = copy(needsYou = needsYou.filter { it.id != id }, questions = questions.filter { it.id != id })
 }
 
 /** Reads GET /api/phone/feed. An item without an id or a title is skipped; order is kept as the server sent it. */
@@ -42,7 +52,11 @@ object FeedParser {
         val root = JSONObject(json)
         return Feed(
             needsYou = items(root.optJSONArray("needsYou")) { o ->
-                NeedsYou(o.str("id")!!, o.str("kind") ?: "approval", o.str("title")!!, o.str("detail") ?: "", o.str("createdAt") ?: "", o.str("url"))
+                val wording = o.str("wording")
+                NeedsYou(
+                    o.str("id")!!, o.str("kind") ?: "approval", o.str("title")!!, o.str("detail") ?: "", o.str("createdAt") ?: "", o.str("url"),
+                    wording = wording, canPassBack = wording != null && o.optBoolean("canPassBack", false), passedBack = passedBack(o),
+                )
             },
             info = items(root.optJSONArray("info")) { o ->
                 Info(o.str("id")!!, o.str("kind") ?: "build", o.str("title")!!, o.str("status") ?: "", o.str("at") ?: "", o.str("url"))
@@ -86,8 +100,12 @@ object FeedParser {
             askedAt = o.str("askedAt") ?: "",
             wording = wording ?: "",
             url = o.str("url"),
+            canPassBack = o.str("id") != null && wording != null && o.optBoolean("canPassBack", false),
+            passedBack = passedBack(o),
         )
     }
+
+    private fun passedBack(o: JSONObject): PassedBack? = o.optJSONObject("passedBack")?.let { PassedBack(it.str("at") ?: "", it.str("reason")) }
 
     private fun objects(array: JSONArray?): List<JSONObject> =
         if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optJSONObject(it) }

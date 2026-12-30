@@ -36,11 +36,21 @@ class StapleApi(
     fun feed(deviceId: String): Feed = FeedParser.parse(call("GET", "/api/phone/feed", null, deviceId))
 
     /** [signDecide] signs with the decide key: after the fingerprint, the CryptoObject's signature; in tests, a software key. */
-    fun decide(deviceId: String, id: String, approve: Boolean, note: String? = null, signDecide: (ByteArray) -> ByteArray) {
+    fun decide(deviceId: String, id: String, approve: Boolean, note: String? = null, wording: String? = null, signDecide: (ByteArray) -> ByteArray) {
         val body = JSONObject().put("id", id).put("decision", if (approve) "approve" else "reject")
         if (!note.isNullOrBlank()) body.put("note", note)
+        // Only a board that sent the wording knows what it is.
+        if (wording != null) body.put("wording", wording)
         val o = JSONObject(call("POST", "/api/phone/decide", body.toString(), deviceId, signDecide))
         if (!o.optBoolean("ok", false)) throw ApiException(200, o.optString("error", "The server didn't accept the decision"))
+    }
+
+    /** staple#504: signed like a decision, but never a yes or a no. No [reason] is sent as none, not as an empty one. */
+    fun passBack(deviceId: String, item: PassBack, reason: String?, signDecide: (ByteArray) -> ByteArray) {
+        val body = JSONObject().put("kind", item.kind).put("id", item.id).put("wording", item.wording)
+        if (!reason.isNullOrBlank()) body.put("reason", reason)
+        val o = JSONObject(call("POST", "/api/phone/pass-back", body.toString(), deviceId, signDecide))
+        if (!o.optBoolean("ok", false)) throw ApiException(200, o.optString("error", "The server didn't accept it"))
     }
 
     /** staple#409: signed like a decision. The wording shows the server exactly what he was looking at when he answered. */

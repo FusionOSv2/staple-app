@@ -54,6 +54,8 @@ data class Question(
     val askedAt: String,
     val wording: String,
     val url: String?,
+    val canPassBack: Boolean = false,
+    val passedBack: PassedBack? = null,
 ) {
     val asker: String get() = askedBy ?: "An agent"
 }
@@ -64,8 +66,8 @@ sealed interface Answer {
     data class Words(val text: String) : Answer
 }
 
-/** An answer that didn't go through. [settled] means Staple has said no for good, so sending it again won't help. */
-data class AnswerProblem(val questionId: String, val question: String, val message: String, val settled: Boolean)
+/** An answer, or a question passed back, that didn't go through. [settled] means Staple has said no for good, so sending it again won't help. */
+data class AnswerProblem(val questionId: String, val question: String, val message: String, val settled: Boolean, val passingBack: Boolean = false)
 
 /** Staple's own reason when it refused. When the phone never heard back, it can't say the answer wasn't saved. */
 fun answerProblemFor(question: Question, e: Throwable): AnswerProblem {
@@ -99,7 +101,10 @@ internal fun QuestionCard(
     onAnswer: (Question, Answer) -> Unit,
     onDismissProblem: () -> Unit,
     now: Instant,
+    onPassBack: (PassBack, String?) -> Unit = { _, _ -> },
 ) {
+    var passingBack by rememberPassBackOpen(item.id, item.passedBack)
+    val answering = item.canAnswer && !passingBack
     // A choice belongs to the wording it was made on; his own words are kept even if the question changes.
     var chosen by rememberSaveable(item.id, item.wording) { mutableStateOf<String?>(null) }
     var words by rememberSaveable(item.id) { mutableStateOf("") }
@@ -141,13 +146,14 @@ internal fun QuestionCard(
                 )
             }
             Text(item.question, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            PassedBackBefore(item.passedBack)
             if (item.choices.isNotEmpty()) Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (c in item.choices) ChoiceRow(
                     label = c.label,
                     detail = c.detail,
                     pickedBy = if (c.pick) item.asker else null,
                     selected = chosen == c.id,
-                    enabled = item.canAnswer && !busy,
+                    enabled = answering && !busy,
                     onSelect = { chosen = c.id },
                 )
                 if (item.ownWords) ChoiceRow(
@@ -155,7 +161,7 @@ internal fun QuestionCard(
                     detail = "",
                     pickedBy = null,
                     selected = chosen == OWN_WORDS,
-                    enabled = item.canAnswer && !busy,
+                    enabled = answering && !busy,
                     onSelect = { chosen = OWN_WORDS },
                 )
             }
@@ -164,7 +170,7 @@ internal fun QuestionCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (writing && item.canAnswer) OutlinedTextField(
+            if (writing && answering) OutlinedTextField(
                 value = words,
                 onValueChange = { words = it },
                 enabled = !busy,
@@ -173,17 +179,24 @@ internal fun QuestionCard(
                 modifier = Modifier.fillMaxWidth(),
             )
             if (problem != null) AnswerProblemBox(problem, about = null, onDismiss = onDismissProblem)
-            if (item.canAnswer) Button(
-                onClick = { answer?.let { onAnswer(item, it) } },
-                enabled = answer != null && !busy,
-                modifier = Modifier.heightIn(min = 48.dp),
-                shape = RoundedCornerShape(12.dp),
-            ) { Text(if (busy) "Sending…" else "Send answer") }
-            else Text(
+            if (!item.canAnswer) Text(
                 text = "This one can't be answered here. Open it on the board.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+            if (passingBack && item.canPassBack) PassBackBox(item.toPassBack(), item.passedBack, busy, onPassBack, onCancel = { passingBack = false })
+            else if (item.canAnswer || item.canPassBack) FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (item.canAnswer) Button(
+                    onClick = { answer?.let { onAnswer(item, it) } },
+                    enabled = answer != null && !busy,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                ) { Text(if (busy) "Sending…" else "Send answer") }
+                if (item.canPassBack) PassBackButton(busy, onClick = { passingBack = true })
+            }
             Text(
                 text = listOf(item.card, item.cardTitle).filter { it.isNotBlank() }.joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium,
@@ -236,7 +249,11 @@ internal fun AnswerProblemBox(problem: AnswerProblem, about: String?, onDismiss:
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(if (problem.settled) "Your answer wasn't saved" else "Your answer may not have been sent", style = MaterialTheme.typography.titleSmall)
+            val title = when {
+                problem.passingBack -> if (problem.settled) "It wasn't passed back" else "It may not have been passed back"
+                else -> if (problem.settled) "Your answer wasn't saved" else "Your answer may not have been sent"
+            }
+            Text(title, style = MaterialTheme.typography.titleSmall)
             if (about != null) Text(about, style = MaterialTheme.typography.bodyMedium)
             Text(problem.message, style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 44.dp)) {
